@@ -1,0 +1,4 @@
+*.csv whitespace=cr-at-eol
+**/vendor/* -whitespace linguist-vendored
+esp32/VoltCheckESP32/WebAssets.h -diff linguist-generated
+**/fonts/OFL*.txt -whitespace

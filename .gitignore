@@ -1,0 +1,23 @@
+# Runtime records, exports and personal configuration
+**/records/
+*.sqlite3*
+*.db
+*.csv.zip
+*.zip
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+# Local builds and tools
+__pycache__/
+*.py[cod]
+.DS_Store
+.openai/
+esp32/Compiled/
+*.bin
+*.elf
+*.map
+
+# Optional OCR engine for VIN plate reading; fetch with station/fetch-ocr.py
+station/dist/vendor/ocr/
