@@ -17,3 +17,20 @@ void receiveTask(void*) {
     f.ext=m.extd; f.rtr=m.rtr; f.dlc=m.data_length_code;
     if(!m.rtr) memcpy(f.data,m.data,min((int)m.data_length_code,8));
     portENTER_CRITICAL(&mux); f.seq=nextSeq; ringbuf[nextSeq%CAP]=f; nextSeq++; portEXIT_CRITICAL(&mux);
+  }
+}
+void framesHandler(){
+  uint32_t since=strtoul(server.arg("since").c_str(),nullptr,10),head;
+  portENTER_CRITICAL(&mux); head=nextSeq; portEXIT_CRITICAL(&mux);
+  uint32_t oldest=head>CAP?head-CAP:0;
+  if(since>head)since=head;
+  uint32_t lost=since<oldest?oldest-since:0;
+  if(since<oldest)since=oldest;
+  // Fixed bounded snapshot: don't hold lock while formatting or using Wi-Fi.
+  static Frame batch[256]; uint32_t n=min(head-since,(uint32_t)256),copied=0;
+  portENTER_CRITICAL(&mux);
+  for(uint32_t i=0;i<n;i++){Frame f=ringbuf[(since+i)%CAP];if(f.seq!=since+i)break;batch[copied++]=f;}
+  portEXIT_CRITICAL(&mux);
+  twai_status_info_t s={}; if(canOK)twai_get_status_info(&s);
+  String out;out.reserve(34000);
+  out="{\"boot\":"+String(bootId)+",\"can_ok\":"+String(canOK?"true":"false")+",\"now_us\":"+String((unsigned long long)esp_timer_get_time());
