@@ -4,3 +4,9 @@
       "id": "ather-rizta-2.9-reference-v6",
       "manufacturer": "Ather",
       "model": "Rizta",
+      "battery_variant": "2.9 kWh",
+      "source": "V6 CAN reference map",
+      "validation": "pending vehicle-specific validation"
+    }
+  ]
+}
