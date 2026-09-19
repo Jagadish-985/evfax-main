@@ -34,3 +34,16 @@ void framesHandler(){
   twai_status_info_t s={}; if(canOK)twai_get_status_info(&s);
   String out;out.reserve(34000);
   out="{\"boot\":"+String(bootId)+",\"can_ok\":"+String(canOK?"true":"false")+",\"now_us\":"+String((unsigned long long)esp_timer_get_time());
+  out+=",\"next\":"+String(head)+",\"cursor\":"+String(since+copied)+",\"lost\":"+String(lost);
+  out+=",\"missed\":"+String(s.rx_missed_count)+",\"overrun\":"+String(s.rx_overrun_count)+",\"bus_errors\":"+String(s.bus_error_count)+",\"frames\":[";
+  for(uint32_t i=0;i<copied;i++){Frame &f=batch[i];if(i)out+=",";out+="["+String(f.seq)+","+String((unsigned long long)f.t)+","+String(f.id)+","+String(f.ext)+","+String(f.rtr)+","+String(f.dlc);if(!f.rtr)for(int j=0;j<min((int)f.dlc,8);j++)out+=","+String(f.data[j]);out+="]";}
+  out+="]}";server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",out);
+}
+void setup(){
+  bootId=esp_random();
+  twai_general_config_t g=TWAI_GENERAL_CONFIG_DEFAULT(GPIO_NUM_23,GPIO_NUM_22,TWAI_MODE_LISTEN_ONLY);
+  g.tx_queue_len=0;g.rx_queue_len=256;
+  twai_timing_config_t t=TWAI_TIMING_CONFIG_500KBITS();
+  twai_filter_config_t f=TWAI_FILTER_CONFIG_ACCEPT_ALL();
+  canOK=twai_driver_install(&g,&t,&f)==ESP_OK;
+  if(canOK)canOK=twai_start()==ESP_OK;
