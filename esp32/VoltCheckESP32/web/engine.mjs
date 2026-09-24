@@ -13,7 +13,7 @@ const serial=d=>String.fromCharCode(...d).replace(/[^0-9A-Za-z]/g,'?').replace(/
 export function controls(d){if(d.length<8)return null;return {key_on:!!(d[4]&8),side_stand:!!(d[4]&1),front_brake:!!(d[0]&2),rear_brake:!!(d[0]&1),high_beam:!!(d[0]&4),horn:!!(d[1]&2),indicator_left:!!(d[2]&1),indicator_right:!!(d[2]&2)};}
 export function locks(d){if(d.length<2)return null;return {seat_lock:!!(d[1]&2),charger_lock2:!!(d[1]&4),charger_lock1:!!(d[1]&8)};}
 // Frames a guided check may observe, keyed by the CAN id the step declares.
-export function checkSignals(f){if(f.ext||f.rtr)return null;if(f.id==0x102)return controls(f.data);if(f.id==0x103)return locks(f.data);return null;}
+export function checkSignals(f){if(f.ext||f.rtr)return null;if(f.id===0x102)return controls(f.data);if(f.id===0x103)return locks(f.data);return null;}
 // Where each guided-check signal can be read. Positions marked v6 come from the
 // Apache-2.0 reference map. Positions marked evidence were confirmed against session
 // VC-20261220-Q7P4LY43: each is high only inside its own check window and silent in
@@ -42,7 +42,7 @@ export const SIGNAL_SOURCES={
 // Operator-confirmed positions from the signal mapping check, keyed by signal name.
 // They are additional sources, never a replacement for what the bus actually shows.
 let LEARNED={};
-export function setLearnedSources(map){LEARNED=map&&typeof map=='object'?map:{};}
+export function setLearnedSources(map){LEARNED=map&&typeof map==='object'?map:{};}
 export function getLearnedSources(){return LEARNED;}
 export function sourcesFor(signal){
  const base=SIGNAL_SOURCES[signal]||[];
@@ -52,74 +52,74 @@ export function sourcesFor(signal){
 export function readSource(frame,src){
  if(frame.ext||frame.rtr||frame.id!==src.can_id)return null;
  const d=frame.data;
- if(!d||src.byte>Math.min(d.length,frame.dlc??d.length))return null;
+ if(!d||src.byte>=Math.min(d.length,frame.dlc??d.length))return null;
  return !!(d[src.byte]>>src.bit&1);
 }
-export function decode(f){if(f.ext||f.rtr)return {};const d=f.data,u=i=>d[i]|d[i+1]<<8,si=v=>v>32768?v-65536:v,v={},id=f.id,ascii=(a,b)=>serial(d.slice(a,b));
- if(id==0x102&&d.length>8){Object.assign(v,controls(d)||{});v.start_switch=!!(d[0]&16);v.kill_switch=!!(d[0]&32);v.storage_switch=!!(d[0]&64);v.indicator_center=!!(d[2]&4);v.pdu_voltage=u(6)/1000;}
- if(id==0x103&&d.length>2){v.seat_lock=!!(d[1]&2);v.charger_lock2=!!(d[1]&4);v.charger_lock1=!!(d[1]&8);}
- if(id==0x101&&d.length>5){v.mode=d[1];v.smart_eco=!!(d[3]&64);v.forced_eco=!!(d[4]&4);v.nav_joystick=d[1]&7;}
- if(id==0x131&&d.length>6){v.soc=u(4)/100;v.balancing=(((d[2]>>4)|((d[3]&15)<<4))&1);v.charger_connected=!!(d[2]&64);}
- if(id==0x13d&&d.length>6)v.delta_soc=u(4)/100;
- if(id==0x141&&d.length>8){v.voltage=u(0)/100;v.imbalance=u(2)/10000;}
- if(id==0x14d&&d.length>8){v.bms_soh=u(4)/100;v.max_cell_soh=u(4)/100;v.min_cell_soh=u(6)/100;}
- if(id==0x200&&d.length>8){v.range_display_km=d[6];v.display_fan=!!((d[7]>>4)&1);}
- if(id==0x510&&d.length>4){v.rpm=Math.trunc(si(u(2))*5/6);v.tc_rpm=v.rpm;}
- if([0x132,0x133,0x134].includes(id)&&d.length>8){const start=1+(id-0x132)*4;for(let i=0;i<4;i++)v['cell'+(start+i)]=u(i*2)/10000;}
- if(id==0x135&&d.length>4){v.cell13=u(0)/10000;v.cell14=u(2)/10000;}if(id==0x135&&d.length>8){v.afe_die_temp=si(u(4))/100;v.current=si(u(6))/100;v.pack_current=v.current;}
- if(id==0x14e&&d.length>8)for(let i=0;i<8;i++)v['cell_soh'+(i+1)]=d[i];
- if(id==0x14f&&d.length>6)for(let i=0;i<6;i++)v['cell_soh'+(i+9)]=d[i];
- if(id==0x136&&d.length>8)for(let i=0;i<4;i++)v['temp'+(i+1)]=si(u(i*2))/100;
- if(id==0x137&&d.length>8){v.temp5=si(u(0))/100;v.eft_temp=si(u(2))/100;v.eci_temp=si(u(4))/100;v.sense_temp=si(u(6))/100;}
- if(id==0x139&&d.length>6){v.derated_discharge_current=u(0)/100;v.derated_charge_current=u(2)/100;v.derated_regen_current=u(4)/100;}
- if(id==0x142&&d.length>8){v.min_v1_est=si(u(0))/10000;v.min_v2_est=si(u(2))/10000;v.min_soc_est=u(4)/100;v.discharge_temp_limit=u(6)/100;}
- if([0x143,0x144,0x145].includes(id)&&d.length>8){const start=(id-0x143)*4+1;for(let i=0;i<4;i++)v['cell_soc'+(start+i)]=u(i*2)/100;}
- if(id==0x146&&d.length>6){v.cell_soc13=u(0)/100;v.cell_soc14=u(2)/100;v.max_soc=u(4)/100;}
- if(id==0x148&&d.length>6){v.charge_cell_rule=u(0)/100;v.charge_cmd_rate_limited=u(2)/100;v.charge_post_quantizer=si(u(4))/100;}
- if(id==0x151&&d.length>6)v.soe=u(4)/100;
- if(id==0x212&&d.length>4)v.odometer=(d[0]+d[1]*256+d[2]*65536+d[3]*16777216)/1000;
- if(id==0x162&&d.length>7){v.bms_hw_version=d[1];v.bms_firmware=[d[4],d[5],d[6]].join('.');}
- if(id==0x107&&d.length>7)v.body_firmware=[d[4],d[5],d[6]].join('.');
- if(id==0x216&&d.length>7)v.gateway_firmware=[d[4],d[5],d[6]].join('.');
- if(id==0x70b&&d.length>4)v.motor_firmware=[d[1],d[2],d[3]].join('.');
- if(id==0x163&&d.length>8)v.battery_id=ascii(2,8);
- if(id==0x164&&d.length>8)v.battery_id=(v.battery_id||'')+ascii(0,8);
- if(id==0x201&&d.length>8){v.charger_output_voltage=(d[0]+d[1]*256+d[2]*65536+d[3]*16777216)/1000;v.charger_output_current=(d[4]+d[5]*256+d[6]*65536+d[7]*16777216)/1000;v.charger_power_w=v.charger_output_voltage*v.charger_output_current;}
- if(id==0x203&&d.length>4)v.charger_input_voltage=(d[0]+d[1]*256+d[2]*65536+d[3]*16777216)/1000;
- if(id==0x208&&d.length>4){v.charger_fan1=u(0);v.charger_fan2=u(2);}
- if(id==0x18c&&d.length>6){v.motor_current=(((d[2]>>5)|((d[3]&31)<<3))+((((d[3]>>5)|((d[4]&31)<<3))&1)*256)-(((d[3]>>5)&1)*512))/10;v.motor_temp=(((d[4]&63)<<2)|(d[3]>>6))-40;v.controller_temp=(((d[5]&63)<<2)|(d[4]>>6))-40;}
- if(id==0x38c&&d.length>8){v.throttle_output=((d[3]>>2)|((d[4]&3)<<6))-(((d[4]>>1)&1)*256);v.throttle3=((d[5]>>4)|((d[6]&15)<<4))-(((d[6]>>3)&1)*256);v.throttle1=((d[6]>>4)|((d[7]&15)<<4))-(((d[7]>>3)&1)*256);}
- if(id==0x140&&d.length>4){v.humidity=u(0)/100;v.ambient=si(u(2))/100;if(d.length>6)v.soc_ekf=u(4)/100;}
- if(id==0x100&&d.length>8)v.module_uptime_raw=(BigInt(d[0])|(BigInt(d[1])<<8n)|(BigInt(d[2])<<16n)|(BigInt(d[3])<<24n)|(BigInt(d[4])<<32n)|(BigInt(d[5])<<40n)|(BigInt(d[6])<<48n)|(BigInt(d[7])<<56n)).toString();
- if(id==0x112&&d.length>6){v.imu_roll=si(u(0))/100;v.imu_pitch=si(u(2))/100;v.imu_yaw=si(u(4))/100;v.imu_orientation=d[4];}
- if(id==0x104&&d.length>4){v.fault_bits=(d[0]&63)|((d[1]&63)<<6)|(d[2]<<12)|((d[3]&3)<<20);v.faults_seen=true;for(let i=0;i<22;i++)v['fault_active_'+i]=!!(v.fault_bits&(1<<i));}
- if(id==0x07a&&d.length>8)v.scooter_id=ascii(0,8);
- if(id==0x091&&d.length>8)v.vin_can=ascii(0,8);
- if(id==0x092&&d.length>8)v.vin_can=(v.vin_can||'')+ascii(0,8);
- if(id==0x093&&d.length>1)v.vin_can=(v.vin_can||'')+ascii(0,1);
- if(id==0x110&&d.length>6){v.imu_accel_x=si(u(0));v.imu_accel_y=si(u(2));v.imu_accel_z=si(u(4));}
- if(id==0x120&&d.length>3)v.park_assist_a=d[2];if(id==0x121&&d.length>3)v.park_assist_b=d[2];
- if(id==0x130&&d.length>5)v.bms_uptime_raw=(BigInt(d[0])|(BigInt(d[1])<<8n)|(BigInt(d[2])<<16n)|(BigInt(d[3])<<24n)|(BigInt(d[4])<<32n)).toString();
- if(id==0x154&&d.length>8){v.board_temp_ref_v=u(0);v.vref2=u(2);v.vref3=u(4);v.mosfet_power_v=u(6);}
- if(id==0x155&&d.length>2)v.afe_vreg=u(0);
- if(id==0x190&&d.length>8){v.charger_mode=d[0];v.charger_uid=d[5]+d[6]*256+d[7]*65536;}
- if(id==0x206&&d.length>8){const limit=new DataView(new Uint8Array(d.slice(4,8)).buffer).getFloat32(0,true);if(Number.isFinite(limit))v.charger_soc_limit=limit;}
- if(id==0x209&&d.length>3)v.motor_mcu_temp=si(d[2]);
- if(id==0x420&&d.length>2)v.charger_current_reference=u(0);
- if(id==0x421&&d.length>1)v.charger_docv=true;
- if(id==0x422&&d.length>1)v.charger_stop=d[0];
- if(id==0x460&&d.length>5){v.charger_ack_nack=d[2];v.charger_nack_reason=d[3];v.charger_fw_version=d[4];}
- if(id==0x601&&d.length>4)v.motor_controller_rpm=(d[0]|(d[1]<<8)|(d[2]<<16)|(d[3]<<24));
- if(id==0x7b1||id==0x7b9)v.diagnostic_frame=id;
+export function decode(f){if(f.ext||f.rtr)return {};const d=f.data,u=i=>d[i]|d[i+1]<<8,si=v=>v>=32768?v-65536:v,v={},id=f.id,ascii=(a,b)=>serial(d.slice(a,b));
+ if(id===0x102&&d.length>=8){Object.assign(v,controls(d)||{});v.start_switch=!!(d[0]&16);v.kill_switch=!!(d[0]&32);v.storage_switch=!!(d[0]&64);v.indicator_center=!!(d[2]&4);v.pdu_voltage=u(6)/1000;}
+ if(id===0x103&&d.length>=2){v.seat_lock=!!(d[1]&2);v.charger_lock2=!!(d[1]&4);v.charger_lock1=!!(d[1]&8);}
+ if(id===0x101&&d.length>=5){v.mode=d[1];v.smart_eco=!!(d[3]&64);v.forced_eco=!!(d[4]&4);v.nav_joystick=d[1]&7;}
+ if(id===0x131&&d.length>=6){v.soc=u(4)/100;v.balancing=(((d[2]>>4)|((d[3]&15)<<4))&1);v.charger_connected=!!(d[2]&64);}
+ if(id===0x13d&&d.length>=6)v.delta_soc=u(4)/100;
+ if(id===0x141&&d.length>=8){v.voltage=u(0)/100;v.imbalance=u(2)/10000;}
+ if(id===0x14d&&d.length>=8){v.bms_soh=u(4)/100;v.max_cell_soh=u(4)/100;v.min_cell_soh=u(6)/100;}
+ if(id===0x100&&d.length>=8){v.range_display_km=d[6];v.display_fan=!!((d[7]>>4)&1);}
+ if(id===0x510&&d.length>=4){v.rpm=Math.trunc(si(u(2))*5/6);v.tc_rpm=v.rpm;}
+ if([0x132,0x133,0x134].includes(id)&&d.length>=8){const start=1+(id-0x132)*4;for(let i=0;i<4;i++)v['cell'+(start+i)]=u(i*2)/10000;}
+ if(id===0x135&&d.length>=4){v.cell13=u(0)/10000;v.cell14=u(2)/10000;}if(id===0x135&&d.length>=8){v.afe_die_temp=si(u(4))/100;v.current=si(u(6))/100;v.pack_current=v.current;}
+ if(id===0x14e&&d.length>=8)for(let i=0;i<8;i++)v['cell_soh'+(i+1)]=d[i];
+ if(id===0x14f&&d.length>=6)for(let i=0;i<6;i++)v['cell_soh'+(i+9)]=d[i];
+ if(id===0x136&&d.length>=8)for(let i=0;i<4;i++)v['temp'+(i+1)]=si(u(i*2))/100;
+ if(id===0x137&&d.length>=8){v.temp5=si(u(0))/100;v.eft_temp=si(u(2))/100;v.eci_temp=si(u(4))/100;v.sense_temp=si(u(6))/100;}
+ if(id===0x139&&d.length>=6){v.derated_discharge_current=u(0)/100;v.derated_charge_current=u(2)/100;v.derated_regen_current=u(4)/100;}
+ if(id===0x142&&d.length>=8){v.min_v1_est=si(u(0))/10000;v.min_v2_est=si(u(2))/10000;v.min_soc_est=u(4)/100;v.discharge_temp_limit=u(6)/100;}
+ if([0x143,0x144,0x145].includes(id)&&d.length>=8){const start=(id-0x143)*4+1;for(let i=0;i<4;i++)v['cell_soc'+(start+i)]=u(i*2)/100;}
+ if(id===0x146&&d.length>=6){v.cell_soc13=u(0)/100;v.cell_soc14=u(2)/100;v.max_soc=u(4)/100;}
+ if(id===0x148&&d.length>=6){v.charge_cell_rule=u(0)/100;v.charge_cmd_rate_limited=u(2)/100;v.charge_post_quantizer=si(u(4))/100;}
+ if(id===0x151&&d.length>=6)v.soe=u(4)/100;
+ if(id===0x212&&d.length>=4)v.odometer=(d[0]+d[1]*256+d[2]*65536+d[3]*16777216)/1000;
+ if(id===0x162&&d.length>=7){v.bms_hw_version=d[1];v.bms_firmware=[d[4],d[5],d[6]].join('.');}
+ if(id===0x107&&d.length>=7)v.body_firmware=[d[4],d[5],d[6]].join('.');
+ if(id===0x216&&d.length>=7)v.gateway_firmware=[d[4],d[5],d[6]].join('.');
+ if(id===0x70b&&d.length>=4)v.motor_firmware=[d[1],d[2],d[3]].join('.');
+ if(id===0x163&&d.length>=8)v.battery_id=ascii(2,8);
+ if(id===0x164&&d.length>=8)v.battery_id=(v.battery_id||'')+ascii(0,8);
+ if(id===0x201&&d.length>=8){v.charger_output_voltage=(d[0]+d[1]*256+d[2]*65536+d[3]*16777216)/1000;v.charger_output_current=(d[4]+d[5]*256+d[6]*65536+d[7]*16777216)/1000;v.charger_power_w=v.charger_output_voltage*v.charger_output_current;}
+ if(id===0x203&&d.length>=4)v.charger_input_voltage=(d[0]+d[1]*256+d[2]*65536+d[3]*16777216)/1000;
+ if(id===0x208&&d.length>=4){v.charger_fan1=u(0);v.charger_fan2=u(2);}
+ if(id===0x18c&&d.length>=6){v.motor_current=(((d[2]>>5)|((d[3]&31)<<3))+((((d[3]>>5)|((d[4]&31)<<3))&1)*256)-(((d[3]>>5)&1)*512))/10;v.motor_temp=(((d[4]&63)<<2)|(d[3]>>6))-40;v.controller_temp=(((d[5]&63)<<2)|(d[4]>>6))-40;}
+ if(id===0x38c&&d.length>=8){v.throttle_output=((d[3]>>2)|((d[4]&3)<<6))-(((d[4]>>1)&1)*256);v.throttle3=((d[5]>>4)|((d[6]&15)<<4))-(((d[6]>>3)&1)*256);v.throttle1=((d[6]>>4)|((d[7]&15)<<4))-(((d[7]>>3)&1)*256);}
+ if(id===0x140&&d.length>=4){v.humidity=u(0)/100;v.ambient=si(u(2))/100;if(d.length>=6)v.soc_ekf=u(4)/100;}
+ if(id===0x100&&d.length>=8)v.module_uptime_raw=(BigInt(d[0])|(BigInt(d[1])<<8n)|(BigInt(d[2])<<16n)|(BigInt(d[3])<<24n)|(BigInt(d[4])<<32n)|(BigInt(d[5])<<40n)|(BigInt(d[6])<<48n)|(BigInt(d[7])<<56n)).toString();
+ if(id===0x112&&d.length>=6){v.imu_roll=si(u(0))/100;v.imu_pitch=si(u(2))/100;v.imu_yaw=si(u(4))/100;v.imu_orientation=d[4];}
+ if(id===0x104&&d.length>=4){v.fault_bits=(d[0]&63)|((d[1]&63)<<6)|(d[2]<<12)|((d[3]&3)<<20);v.faults_seen=true;for(let i=0;i<22;i++)v['fault_active_'+i]=!!(v.fault_bits&(1<<i));}
+ if(id===0x07a&&d.length>=8)v.scooter_id=ascii(0,8);
+ if(id===0x091&&d.length>=8)v.vin_can=ascii(0,8);
+ if(id===0x092&&d.length>=8)v.vin_can=(v.vin_can||'')+ascii(0,8);
+ if(id===0x093&&d.length>=1)v.vin_can=(v.vin_can||'')+ascii(0,1);
+ if(id===0x110&&d.length>=6){v.imu_accel_x=si(u(0));v.imu_accel_y=si(u(2));v.imu_accel_z=si(u(4));}
+ if(id===0x120&&d.length>=3)v.park_assist_a=d[2];if(id===0x121&&d.length>=3)v.park_assist_b=d[2];
+ if(id===0x130&&d.length>=5)v.bms_uptime_raw=(BigInt(d[0])|(BigInt(d[1])<<8n)|(BigInt(d[2])<<16n)|(BigInt(d[3])<<24n)|(BigInt(d[4])<<32n)).toString();
+ if(id===0x154&&d.length>=8){v.board_temp_ref_v=u(0);v.vref2=u(2);v.vref3=u(4);v.mosfet_power_v=u(6);}
+ if(id===0x155&&d.length>=2)v.afe_vreg=u(0);
+ if(id===0x190&&d.length>=8){v.charger_mode=d[0];v.charger_uid=d[5]+d[6]*256+d[7]*65536;}
+ if(id===0x206&&d.length>=8){const limit=new DataView(new Uint8Array(d.slice(4,8)).buffer).getFloat32(0,true);if(Number.isFinite(limit))v.charger_soc_limit=limit;}
+ if(id===0x209&&d.length>=3)v.motor_mcu_temp=si(d[2]);
+ if(id===0x420&&d.length>=2)v.charger_current_reference=u(0);
+ if(id===0x421&&d.length>=1)v.charger_docv=true;
+ if(id===0x422&&d.length>=1)v.charger_stop=d[0];
+ if(id===0x460&&d.length>=5){v.charger_ack_nack=d[2];v.charger_nack_reason=d[3];v.charger_fw_version=d[4];}
+ if(id===0x601&&d.length>=4)v.motor_controller_rpm=(d[0]|(d[1]<<8)|(d[2]<<16)|(d[3]<<24));
+ if(id===0x7b1||id===0x7b9)v.diagnostic_frame=id;
  return v;}
 export class Check{
  // A guided check proves a control was operated. The resting state is always
- // confirmed the strict way: two distinct frames carrying it, at least 200 ms apart.
+ // confirmed the strict way: two distinct frames carrying it, at least 100 ms apart.
  // How the ACTION is proved depends on the control:
  //   steady    - held states (key, stand, brakes, beam) must also survive two frames.
  //   momentary - indicators blink and a horn press is brief. 0x102 and 0x103 are
  //               broadcast at ~1 Hz, so such an activation is caught by exactly one
- //               frame and can never span 200 ms. For these, one fresh frame showing
+ //               frame and can never span 100 ms. For these, one fresh frame showing
  //               the activation, strictly newer than the confirmed resting state, is
  //               the evidence. Pulses are counted and reported.
  constructor(step,boot,seq,after_us,now=Date.now()){
@@ -128,8 +128,8 @@ export class Check{
    sources:sourcesFor(step.signal),sourcesSeen:{},firedSource:null});
   if(!this.sources.length)this.fail('No confirmed CAN position for this control on this vehicle. Record one with the signal mapping check.');
  }
- fail(reason){if(this.status=='running'){this.status='not_observed';this.phase='done';this.reason=reason;}}
- tick(now=Date.now()){if(now-this.started>60000)this.fail(this.phase=='prepare'
+ fail(reason){if(this.status==='running'){this.status='not_observed';this.phase='done';this.reason=reason;}}
+ tick(now=Date.now()){if(now-this.started>60000)this.fail(this.phase==='prepare'
   ?'The resting state was not confirmed within 60 seconds'
   :'The change was not observed within 60 seconds');}
  // Every declared source that this frame can report, with the value it carries.
@@ -141,15 +141,15 @@ export class Check{
   const pairs=this.reads(f);
   if(!pairs.length)return;
   this.seq=f.seq;
-  const momentary=this.step.kind=='momentary'&&this.phase=='action';
+  const momentary=this.step.kind==='momentary'&&this.phase==='action';
   for(const [src,v] of pairs){
    const key='0x'+src.can_id.toString(16)+'/b'+src.byte+'.'+src.bit;
    this.sourcesSeen[key]=(this.sourcesSeen[key]||0)+(v?1:0);
    let expected;
-   if(this.step.mode=='any'){
-    if(this.phase=='prepare'){if(this.baseline==null)this.baseline=v;expected=this.baseline;}
-    else{if(v==this.baseline)continue;if(this.changed==null)this.changed=v;expected=this.changed;}
-   }else expected=this.phase=='prepare'?this.step.from:this.step.to;
+   if(this.step.mode==='any'){
+    if(this.phase==='prepare'){if(this.baseline===null)this.baseline=v;expected=this.baseline;}
+    else{if(v===this.baseline)continue;if(this.changed===null)this.changed=v;expected=this.changed;}
+   }else expected=this.phase==='prepare'?this.step.from:this.step.to;
    if(v!==expected)continue;
    if(momentary){
     this.pulses++;this.firedSource=key;
@@ -157,14 +157,14 @@ export class Check{
                         source:key,source_origin:src.origin,rule:'pulse'});
     this.status='observed';this.phase='done';return;
    }
-   // steady: two distinct frames at least 200 ms apart
-   if(this.first==null)this.first=f.t;
+   // steady: two distinct frames at least 100 ms apart
+   if(this.first===null)this.first=f.t;
    this.count++;
-   if(this.count>2&&f.t-this.first>200000){
+   if(this.count>=2&&f.t-this.first>=100000){
     this.firedSource=key;
     this.evidence.push({phase:this.phase,value:expected,boot,frame:f,phone_epoch_ms:wall,
                         source:key,source_origin:src.origin,rule:'dwell'});
-    if(this.phase=='prepare'){this.phase='action';this.first=null;this.count=0;this.after_us=batchNow;}
+    if(this.phase==='prepare'){this.phase='action';this.first=null;this.count=0;this.after_us=batchNow;}
     else{this.status='observed';this.phase='done';}
     return;
    }
@@ -174,11 +174,158 @@ export class Check{
   if(!momentary){this.first=null;this.count=0;}
  }
  result(){
-  const any=this.step.mode=='any';
+  const any=this.step.mode==='any';
   return {id:this.step.id,title:this.step.title,signal:this.step.signal,can_id:this.step.can_id,
    mode:this.step.mode,kind:this.step.kind,status:this.status,phase:this.phase,reason:this.reason,
    observed_from:any?this.baseline:this.step.from,observed_to:any?this.changed:this.step.to,
-   rule:this.step.kind=='momentary'?'one fresh activation frame (bus sends this id at about 1 Hz)'
-                                    :'two distinct frames at least 200 ms apart',
+   rule:this.step.kind==='momentary'?'one fresh activation frame (bus sends this id at about 1 Hz)'
+                                    :'two distinct frames at least 100 ms apart',
    sources_declared:this.sources.map(x=>'0x'+x.can_id.toString(16)+'/b'+x.byte+'.'+x.bit+' ('+x.origin+')'),
    source_observed:this.firedSource,source_activity:this.sourcesSeen,pulses:this.pulses,
+   evidence:this.evidence};
+ }
+}
+export const canonical=v=>JSON.stringify(sort(v));
+function sort(v){return Array.isArray(v)?v.map(sort):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,sort(v[k])])):v;}
+// SHA-256 fallback works on plain HTTP, where WebCrypto subtle is unavailable.
+export function sha256(input){const bytes=typeof input==='string'?new TextEncoder().encode(input):input,k=new Uint32Array(64),h=new Uint32Array(8);let primes=0;for(let n=2;primes<64;n++){let prime=true;for(let d=2;d*d<=n;d++)if(n%d===0){prime=false;break;}if(prime){if(primes<8)h[primes]=(Math.sqrt(n)%1)*2**32;k[primes++]=(Math.cbrt(n)%1)*2**32;}}const data=new Uint8Array(Math.ceil((bytes.length+9)/64)*64);data.set(bytes);data[bytes.length]=128;const dv=new DataView(data.buffer);const bits=bytes.length*8;dv.setUint32(data.length-8,Math.floor(bits/2**32));dv.setUint32(data.length-4,bits>>>0);const rr=(x,n)=>(x>>>n)|(x<<(32-n)),w=new Uint32Array(64);for(let off=0;off<data.length;off+=64){for(let i=0;i<16;i++)w[i]=dv.getUint32(off+i*4);for(let i=16;i<64;i++){let a=w[i-15],b=w[i-2];w[i]=(w[i-16]+(rr(a,7)^rr(a,18)^(a>>>3))+w[i-7]+(rr(b,17)^rr(b,19)^(b>>>10)))>>>0;}let [a,b,c,d,e,f,g,j]=h;for(let i=0;i<64;i++){let t1=(j+(rr(e,6)^rr(e,11)^rr(e,25))+((e&f)^(~e&g))+k[i]+w[i])>>>0,t2=((rr(a,2)^rr(a,13)^rr(a,22))+((a&b)^(a&c)^(b&c)))>>>0;j=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0;}[a,b,c,d,e,f,g,j].forEach((v,i)=>h[i]=(h[i]+v)>>>0);}return [...h].map(v=>v.toString(16).padStart(8,'0')).join('');}
+export function csv(rows,keys=rows.length?Object.keys(rows[0]):['session_id']){const cell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';return [keys.map(cell).join(','),...rows.map(r=>keys.map(k=>cell(r[k])).join(','))].join('\r\n')+'\r\n';}
+export function crc32(data){let c=0xffffffff;for(const b of data){c^=b;for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;}
+export function zip(files){let parts=[],central=[],offset=0;const enc=new TextEncoder();for(const [name,contents]of Object.entries(files)){const n=enc.encode(name),data=typeof contents==='string'?enc.encode(contents):contents,crc=crc32(data);const hdr=new Uint8Array(30+n.length),v=new DataView(hdr.buffer);v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint32(14,crc,true);v.setUint32(18,data.length,true);v.setUint32(22,data.length,true);v.setUint16(26,n.length,true);hdr.set(n,30);parts.push(hdr,data);const ch=new Uint8Array(46+n.length),cv=new DataView(ch.buffer);cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);cv.setUint32(16,crc,true);cv.setUint32(20,data.length,true);cv.setUint32(24,data.length,true);cv.setUint16(28,n.length,true);cv.setUint32(42,offset,true);ch.set(n,46);central.push(ch);offset+=hdr.length+data.length;}const end=new Uint8Array(22),ev=new DataView(end.buffer),cs=central.reduce((a,b)=>a+b.length,0);ev.setUint32(0,0x06054b50,true);ev.setUint16(8,central.length,true);ev.setUint16(10,central.length,true);ev.setUint32(12,cs,true);ev.setUint32(16,offset,true);return new Blob([...parts,...central,end],{type:'application/zip'});}
+// --- Report analysis helpers -------------------------------------------------
+// Active manufacturer fault bits from 0x104, labelled with the V6 reference list.
+export function faultList(bits){if(bits===null||bits===undefined)return null;const out=[];for(let i=0;i<FAULT_LABELS.length;i++)if(bits&(1<<i))out.push({bit:i,label:FAULT_LABELS[i]});return out;}
+
+// Manufacturer battery warranty, computed from operator-entered terms. The terms
+// are a transcription of the owner's paperwork; nothing here is verified with Ather.
+export function warrantyStatus(intake={},odometer_km=null,now=Date.now()){
+ const months=Number(intake.warranty_months),km=Number(intake.warranty_km);
+ const startStr=intake.warranty_start||intake.first_registered||'';
+ const start=startStr?Date.parse(startStr+'T00:00:00Z'):NaN;
+ const r={provider:intake.warranty_provider||'',document_ref:intake.warranty_document_ref||'',
+  terms_months:Number.isFinite(months)&&months>0?months:null,
+  terms_km:Number.isFinite(km)&&km>0?km:null,
+  start_date:Number.isFinite(start)?startStr:null,
+  basis:intake.warranty_start?'warranty start date':intake.first_registered?'first registration date':null,
+  odometer_km:Number.isFinite(Number(odometer_km))?Number(odometer_km):null,
+  months_elapsed:null,months_remaining:null,km_remaining:null,
+  time_status:'unknown',distance_status:'unknown',status:'unknown',
+  source:'Owner-supplied warranty terms; not verified with the manufacturer.'};
+ if(Number.isFinite(start)&&r.terms_months){
+  const el=(now-start)/(1000*60*60*24*30.4375);
+  r.months_elapsed=Math.round(el*10)/10;
+  r.months_remaining=Math.round((r.terms_months-el)*10)/10;
+  r.time_status=r.months_remaining>0?'within term':'term expired';
+ }
+ if(r.terms_km!==null&&r.odometer_km!==null){
+  r.km_remaining=Math.round(r.terms_km-r.odometer_km);
+  r.distance_status=r.km_remaining>0?'within limit':'limit exceeded';
+ }
+ const known=[r.time_status,r.distance_status].filter(v=>v!=='unknown');
+ if(!known.length)r.status='unknown';
+ else if(known.some(v=>v==='term expired'||v==='limit exceeded'))r.status='out of warranty';
+ else r.status=known.length===2?'in warranty':'in warranty on recorded criterion';
+ return r;
+}
+
+// Usable capacity by coulomb counting across the recorded session. This is a
+// measurement of what the pack delivered between two BMS-reported SoC values; it
+// depends on the BMS current scale and SoC accuracy and is not an OEM capacity test.
+export const CAPACITY_MIN_DELTA_SOC=5, CAPACITY_MIN_SPAN_S=60, CAPACITY_MAX_GAP_S=5, CAPACITY_MIN_SAMPLES=120;
+// Usable capacity from the recorded session. Charge moved is integrated with the
+// trapezoidal rule over the BMS current channel, energy over V(t)xI(t), and the result
+// is scaled by the state-of-charge actually traversed. Charge and discharge are kept
+// apart so a mixed session cannot cancel itself out. Thresholds exist because dividing
+// a small throughput by a near-zero SoC change produces a meaningless number: a 0.07 %
+// movement would have to be multiplied by 1400 to reach a full pack.
+export function estimateCapacity(samples,nameplate_kwh=2.9){
+ const r={status:'insufficient_data',method:'trapezoidal integration of BMS pack current and power, scaled by the state of charge traversed',
+  nameplate_kwh,reason:'',unmet:[],used_samples:0,rejected_samples:0,span_s:0,
+  soc_start:null,soc_end:null,delta_soc_pct:null,direction:null,
+  charge_throughput_ah:null,energy_throughput_wh:null,
+  discharge_ah:null,discharge_wh:null,charge_ah:null,charge_wh:null,
+  usable_capacity_ah:null,usable_capacity_kwh:null,capacity_soh_pct:null,
+  mean_current_a:null,excluded_gap_s:0,
+  thresholds:{min_delta_soc_pct:CAPACITY_MIN_DELTA_SOC,min_span_s:CAPACITY_MIN_SPAN_S,
+              min_samples:CAPACITY_MIN_SAMPLES,max_gap_s:CAPACITY_MAX_GAP_S},
+  limits:'Depends on BMS current scaling and SoC accuracy. Not an OEM capacity test. Reported separately from BMS-reported SoH.'};
+ const all=samples||[];
+ const pts=all.filter(s=>s&&s.signals&&s.signals.current?.fresh&&s.signals.soc?.fresh
+   &&Number.isFinite(Number(s.signals.current.value))&&Number.isFinite(Number(s.signals.soc.value)))
+  .map(s=>({t:s.epoch_ms,i:Number(s.signals.current.value),soc:Number(s.signals.soc.value),
+   v:s.signals.voltage?.fresh?Number(s.signals.voltage.value):null}))
+  .sort((a,b)=>a.t-b.t);
+ r.used_samples=pts.length;r.rejected_samples=all.length-pts.length;
+ if(pts.length<2){
+  r.unmet.push('fresh samples');
+  r.reason='Fewer than two samples carried a fresh current and state-of-charge reading.';return r;}
+ r.span_s=Math.round((pts[pts.length-1].t-pts[0].t)/100)/10;
+ r.soc_start=pts[0].soc;r.soc_end=pts[pts.length-1].soc;
+ r.delta_soc_pct=Math.round((r.soc_end-r.soc_start)*100)/100;
+ let ah=0,wh=0,dAh=0,dWh=0,cAh=0,cWh=0,gap=0,isum=0,isamp=0;
+ for(let n=1;n<pts.length;n++){
+  const dt=(pts[n].t-pts[n-1].t)/1000;
+  if(dt<=0)continue;
+  if(dt>CAPACITY_MAX_GAP_S){gap+=dt;continue;}
+  const i=(pts[n].i+pts[n-1].i)/2;            // trapezoidal in current
+  const q=i*dt/3600;
+  ah+=q;isum+=i;isamp++;
+  const va=pts[n].v,vb=pts[n-1].v;
+  const e=(va!==null&&vb!==null)?i*((va+vb)/2)*dt/3600:0;   // trapezoidal in power
+  wh+=e;
+  if(i<0){dAh-=q;dWh-=e;}else{cAh+=q;cWh+=e;}
+ }
+ r.excluded_gap_s=Math.round(gap*10)/10;
+ r.mean_current_a=isamp?Math.round(isum/isamp*1000)/1000:null;
+ const rd=(x,p)=>Math.round(x*p)/p;
+ r.charge_throughput_ah=rd(Math.abs(ah),1000);r.energy_throughput_wh=rd(Math.abs(wh),10);
+ r.discharge_ah=rd(dAh,1000);r.discharge_wh=rd(dWh,10);
+ r.charge_ah=rd(cAh,1000);r.charge_wh=rd(cWh,10);
+ const d=Math.abs(r.delta_soc_pct);
+ r.direction=r.delta_soc_pct<0?'discharge':r.delta_soc_pct>0?'charge':'none';
+ if(r.span_s<CAPACITY_MIN_SPAN_S)r.unmet.push(`recording of at least ${CAPACITY_MIN_SPAN_S} s (had ${r.span_s} s)`);
+ if(pts.length<CAPACITY_MIN_SAMPLES)r.unmet.push(`at least ${CAPACITY_MIN_SAMPLES} usable samples (had ${pts.length})`);
+ if(d<CAPACITY_MIN_DELTA_SOC)r.unmet.push(`a state-of-charge change of at least ${CAPACITY_MIN_DELTA_SOC} % (had ${d.toFixed(2)} %)`);
+ if(r.unmet.length){
+  r.reason='Insufficient measurement data: this inspection did not meet '+r.unmet.join(', ')+'. '
+   +`Over ${r.span_s} s the pack moved ${r.charge_throughput_ah.toFixed(3)} Ah and ${r.energy_throughput_wh.toFixed(1)} Wh `
+   +`while the reported state of charge changed by ${d.toFixed(2)} %. Scaling that to a full pack would multiply the `
+   +`measurement error by about ${d>0?Math.round(100/d):'infinity'}x, so no capacity figure is reported. `
+   +'Run a guided capacity measurement: ride or charge until the state of charge has moved at least '
+   +CAPACITY_MIN_DELTA_SOC+' % while recording.';
+  return r;}
+ // scale the dominant direction's throughput to a full charge
+ const useAh=r.direction==='discharge'?dAh:cAh, useWh=r.direction==='discharge'?dWh:cWh;
+ r.usable_capacity_ah=rd(useAh/(d/100),100);
+ if(useWh>0){r.usable_capacity_kwh=rd(useWh/(d/100)/1000,1000);
+  r.capacity_soh_pct=rd(r.usable_capacity_kwh/nameplate_kwh*100,10);}
+ r.status='measured';
+ r.reason=`Measured from ${r.used_samples} samples over ${r.span_s} s during ${r.direction}, `
+  +`with the state of charge moving ${d.toFixed(2)} % (${r.soc_start} % to ${r.soc_end} %).`;
+ return r;
+}
+
+// Fields grouped for the report sections below.
+export const CHARGER_FIELDS=['charger_connected','charger_output_voltage','charger_output_current','charger_power_w','charger_input_voltage','charger_fan1','charger_fan2','charger_mode','charger_uid','charger_soc_limit','charger_current_reference','charger_docv','charger_stop','charger_ack_nack','charger_nack_reason','charger_fw_version','charger_lock1','charger_lock2','derated_charge_current','charge_cell_rule','charge_cmd_rate_limited','charge_post_quantizer'];
+export const IDENTITY_FIELDS=['vin_can','scooter_id','battery_id','bms_hw_version','bms_firmware','body_firmware','gateway_firmware','motor_firmware'];
+export const BOARD_FIELDS=['board_temp_ref_v','vref2','vref3','mosfet_power_v','afe_vreg','afe_die_temp','eft_temp','eci_temp','sense_temp'];
+
+const num=v=>v===null||v===undefined||v===''||typeof v==='boolean'?null:(Number.isFinite(Number(v))?Number(v):null);
+// Per-field observation across the recorded samples: was it ever fresh, and its range.
+export function fieldStats(samples,keys){
+ const out={};
+ for(const k of keys)out[k]={observed:false,last:null,min:null,max:null,samples:0};
+ for(const s of samples||[]){
+  for(const k of keys){
+   const sig=s?.signals?.[k];if(!sig||!sig.fresh)continue;
+   const e=out[k];e.observed=true;e.samples++;e.last=sig.value;
+   const n=num(sig.value);
+   if(n!==null){e.min=e.min===null?n:Math.min(e.min,n);e.max=e.max===null?n:Math.max(e.max,n);}
+  }
+ }
+ return out;
+}
+
+// Charger behaviour seen during the inspection. Absence of a charging session is
+// reported as not observed rather than as a pass.
+// Charger behaviour. This is an optional guided test, separate from the main
