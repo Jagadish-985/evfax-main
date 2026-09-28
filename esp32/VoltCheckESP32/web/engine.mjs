@@ -63,7 +63,7 @@ export function decode(f){if(f.ext||f.rtr)return {};const d=f.data,u=i=>d[i]|d[i
  if(id===0x13d&&d.length>=6)v.delta_soc=u(4)/100;
  if(id===0x141&&d.length>=8){v.voltage=u(0)/100;v.imbalance=u(2)/10000;}
  if(id===0x14d&&d.length>=8){v.bms_soh=u(4)/100;v.max_cell_soh=u(4)/100;v.min_cell_soh=u(6)/100;}
- if(id===0x100&&d.length>=8){v.range_display_km=d[6];v.display_fan=!!((d[7]>>4)&1);}
+ if(id===0x50&&d.length>=8){v.range_display_km=d[6];v.display_fan=!!((d[7]>>4)&1);}
  if(id===0x510&&d.length>=4){v.rpm=Math.trunc(si(u(2))*5/6);v.tc_rpm=v.rpm;}
  if([0x132,0x133,0x134].includes(id)&&d.length>=8){const start=1+(id-0x132)*4;for(let i=0;i<4;i++)v['cell'+(start+i)]=u(i*2)/10000;}
  if(id===0x135&&d.length>=4){v.cell13=u(0)/10000;v.cell14=u(2)/10000;}if(id===0x135&&d.length>=8){v.afe_die_temp=si(u(4))/100;v.current=si(u(6))/100;v.pack_current=v.current;}
@@ -114,12 +114,12 @@ export function decode(f){if(f.ext||f.rtr)return {};const d=f.data,u=i=>d[i]|d[i
  return v;}
 export class Check{
  // A guided check proves a control was operated. The resting state is always
- // confirmed the strict way: two distinct frames carrying it, at least 100 ms apart.
+ // confirmed the strict way: two distinct frames carrying it, at least 50 ms apart.
  // How the ACTION is proved depends on the control:
  //   steady    - held states (key, stand, brakes, beam) must also survive two frames.
  //   momentary - indicators blink and a horn press is brief. 0x102 and 0x103 are
  //               broadcast at ~1 Hz, so such an activation is caught by exactly one
- //               frame and can never span 100 ms. For these, one fresh frame showing
+ //               frame and can never span 50 ms. For these, one fresh frame showing
  //               the activation, strictly newer than the confirmed resting state, is
  //               the evidence. Pulses are counted and reported.
  constructor(step,boot,seq,after_us,now=Date.now()){
@@ -157,10 +157,10 @@ export class Check{
                         source:key,source_origin:src.origin,rule:'pulse'});
     this.status='observed';this.phase='done';return;
    }
-   // steady: two distinct frames at least 100 ms apart
+   // steady: two distinct frames at least 50 ms apart
    if(this.first===null)this.first=f.t;
    this.count++;
-   if(this.count>=2&&f.t-this.first>=100000){
+   if(this.count>=2&&f.t-this.first>=50000){
     this.firedSource=key;
     this.evidence.push({phase:this.phase,value:expected,boot,frame:f,phone_epoch_ms:wall,
                         source:key,source_origin:src.origin,rule:'dwell'});
@@ -179,7 +179,7 @@ export class Check{
    mode:this.step.mode,kind:this.step.kind,status:this.status,phase:this.phase,reason:this.reason,
    observed_from:any?this.baseline:this.step.from,observed_to:any?this.changed:this.step.to,
    rule:this.step.kind==='momentary'?'one fresh activation frame (bus sends this id at about 1 Hz)'
-                                    :'two distinct frames at least 100 ms apart',
+                                    :'two distinct frames at least 50 ms apart',
    sources_declared:this.sources.map(x=>'0x'+x.can_id.toString(16)+'/b'+x.byte+'.'+x.bit+' ('+x.origin+')'),
    source_observed:this.firedSource,source_activity:this.sourcesSeen,pulses:this.pulses,
    evidence:this.evidence};
@@ -329,3 +329,173 @@ export function fieldStats(samples,keys){
 // Charger behaviour seen during the inspection. Absence of a charging session is
 // reported as not observed rather than as a pass.
 // Charger behaviour. This is an optional guided test, separate from the main
+// inspection: a charger that was never connected is "not tested", never a failure,
+// and it has no bearing on the battery health result.
+export function chargerHealth(samples,snapshot={},test=null){
+ const window_=test&&Number.isFinite(test.started_ms)
+  ?(samples||[]).filter(s=>s.epoch_ms>=test.started_ms&&(!test.stopped_ms||s.epoch_ms<=test.stopped_ms))
+  :(samples||[]);
+ const fields=fieldStats(window_,CHARGER_FIELDS);
+ const connected=window_.some(s=>s?.signals?.charger_connected?.fresh&&!!s.signals.charger_connected.value);
+ const delivering=(num(fields.charger_output_current.max)||0)>0.1;
+ const performed=!!(test&&test.started_ms);
+ const r={tested:performed,
+  status:!performed?'not_tested':delivering?'charging_observed':connected?'connected_not_charging':'no_output_observed',
+  outcome_label:!performed?'Not tested':delivering?'Charging observed':connected?'Connected, no output':'No charging observed',
+  test_started_ms:test?.started_ms??null,test_stopped_ms:test?.stopped_ms??null,
+  test_duration_s:test?.started_ms&&test?.stopped_ms?Math.round((test.stopped_ms-test.started_ms)/100)/10:null,
+  samples_in_window:window_.length,
+  charging_observed:delivering,connector_seen_connected:connected,
+  peak_output_power_w:num(fields.charger_power_w.max),
+  peak_output_current_a:num(fields.charger_output_current.max),
+  peak_output_voltage_v:num(fields.charger_output_voltage.max),
+  input_voltage_v:num(fields.charger_input_voltage.last),
+  handshake_observed:['charger_mode','charger_uid','charger_ack_nack','charger_fw_version'].some(k=>fields[k].observed),
+  stop_command_seen:fields.charger_stop.observed?fields.charger_stop.last:null,
+  nack_reason_seen:fields.charger_nack_reason.observed?fields.charger_nack_reason.last:null,
+  affects_battery_result:false,fields,notes:[]};
+ if(!performed){
+  r.notes.push('The optional charger test was not performed, so charger behaviour is not assessed. This does not count against the battery result.');
+  if(connected||delivering)r.notes.push('Charger activity was nonetheless seen on the bus during the inspection; the figures below are incidental observations.');
+ }else if(!connected)r.notes.push('No charger connection was reported on the bus during the test window.');
+ else if(!delivering)r.notes.push('A charger connection was reported but no output current was observed.');
+ if(performed&&!r.handshake_observed)r.notes.push('No charger handshake frames (0x190, 0x420-0x422, 0x460) were received.');
+ r.notes.push('Charger fields are reference interpretations of the V6 map and are not a charger conformance test.');
+ return r;
+}
+
+// Manufacturer fault bits across the whole session, not only the closing snapshot.
+export function faultSummary(samples,snapshot={}){
+ let bits=0,seen=false;const first={},last={};
+ for(const s of samples||[]){
+  const fb=s?.signals?.fault_bits,fs=s?.signals?.faults_seen;
+  if(!fb||!fb.fresh)continue;
+  seen=true;void fs;
+  const v=Number(fb.value)||0;bits|=v;
+  for(let i=0;i<FAULT_LABELS.length;i++)if(v&(1<<i)){if(first[i]===undefined)first[i]=s.epoch_ms;last[i]=s.epoch_ms;}
+ }
+ const snapBits=Number(snapshot?.fault_bits?.value);
+ if(snapshot?.fault_bits?.fresh&&Number.isFinite(snapBits)){seen=true;bits|=snapBits;}
+ const active=(faultList(bits)||[]).map(f=>({...f,first_seen_ms:first[f.bit]??null,last_seen_ms:last[f.bit]??null}));
+ return {status:!seen?'not_observed':active.length?'faults_reported':'no_faults_reported',
+  frame_received:seen,fault_bits:seen?bits:null,active_count:active.length,active,
+  labels_source:'V6 reference fault list; labels require vehicle-specific validation.',
+  note:seen?'':'Fault frame 0x104 was not received, so no fault state could be read.'};
+}
+
+export function identitySummary(snapshot={}){
+ const out={};for(const k of IDENTITY_FIELDS){const s=snapshot[k];out[k]=s&&s.fresh?s.value:null;}
+ out.note='Identifiers are read from the bus and may differ from the registration document.';
+ return out;
+}
+
+// Vehicle photographs attached to an inspection. Capture is optional; coverage is
+// reported so a reader can see which views were and were not recorded.
+export const PHOTO_SLOTS=[
+ {id:'vin_plate',title:'VIN / chassis plate',hint:'Frame or plate stamping, readable',key:true},
+ {id:'front',title:'Front',hint:'Whole front, level',key:true},
+ {id:'left',title:'Left side',hint:'Full profile',key:true},
+ {id:'right',title:'Right side',hint:'Full profile',key:true},
+ {id:'rear',title:'Rear',hint:'Whole rear, level',key:true},
+ {id:'odometer',title:'Odometer / display',hint:'Key ON, reading visible',key:true},
+ {id:'battery',title:'Battery casing',hint:'Casing and seals',key:false},
+ {id:'charge_port',title:'Charging port',hint:'Connector and surround',key:false},
+ {id:'boot',title:'Boot / under seat',hint:'Opened boot',key:false},
+ {id:'damage',title:'Damage or defect',hint:'Anything marked for attention',key:false}];
+// The order the slots are offered in, so the report never lists them alphabetically.
+export const PHOTO_ORDER=PHOTO_SLOTS.map(s=>s.id);
+export function sortPhotos(photos){
+ const rank=id=>{const i=PHOTO_ORDER.indexOf(id);return i<0?PHOTO_ORDER.length:i;};
+ return [...(photos||[])].sort((a,b)=>rank(a.slot)-rank(b.slot)||(a.captured_ms||0)-(b.captured_ms||0));
+}
+export function photoCoverage(photos){
+ const have=new Set((photos||[]).map(p=>p.slot));
+ const key=PHOTO_SLOTS.filter(s=>s.key).map(s=>s.id);
+ return {captured:(photos||[]).length,slots_captured:[...have],
+  key_slots:key,key_missing:key.filter(id=>!have.has(id)),
+  complete_key_coverage:key.every(id=>have.has(id))};
+}
+
+// --- Display-time formatting -------------------------------------------------
+// Stored timestamps stay ISO/epoch. These convert only for display, in 12-hour
+// clock with AM/PM, so the report and the screens read the same way.
+export function fmtTime(ms,opts={}){
+ if(ms===null||ms===undefined||!Number.isFinite(Number(ms)))return '';
+ return new Date(Number(ms)).toLocaleTimeString('en-US',
+  {hour:'numeric',minute:'2-digit',hour12:true,...opts})
+  .replace(/\u202f/g,' ');
+}
+export function fmtDateTime(ms,opts={}){
+ if(ms===null||ms===undefined||!Number.isFinite(Number(ms)))return '';
+ return new Date(Number(ms)).toLocaleString('en-US',
+  {day:'2-digit',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true,...opts})
+  .replace(/\u202f/g,' ');
+}
+
+// === Charge level and state of health estimation ============================
+// Independent estimators that do not simply repeat what the BMS reports. Every
+// output carries the basis it was computed from and is omitted when the recording
+// cannot support it; nothing here is interpolated or assumed.
+
+// Resting open-circuit voltage against depth of charge for a 4.2 V graphite/NMC
+// cell. This is a generic reference curve, not a curve measured for this pack, so
+// the result is a cross-check on the BMS figure rather than a replacement.
+export const OCV_CURVE=[[3.30,0],[3.50,5],[3.60,10],[3.70,20],[3.75,30],[3.79,40],
+ [3.82,50],[3.87,60],[3.95,70],[4.00,80],[4.10,90],[4.15,95],[4.20,100]];
+export const REST_CURRENT_A=1.0;        // |I| below this counts as at rest
+export const IR_MIN_STEP_A=5.0;         // a current step smaller than this cannot resolve IR
+export const IR_MAX_STEP_S=2.0;
+export const IMBALANCE_BANDS=[[10,'tight'],[25,'normal'],[50,'watch'],[Infinity,'attention']];
+
+export function socFromOcv(cellV){
+ if(!Number.isFinite(cellV))return null;
+ const c=OCV_CURVE;
+ if(cellV<=c[0][0])return 0;
+ if(cellV>=c[c.length-1][0])return 100;
+ for(let i=1;i<c.length;i++){
+  if(cellV<=c[i][0]){
+   const [v0,s0]=c[i-1],[v1,s1]=c[i];
+   return Math.round((s0+(cellV-v0)/(v1-v0)*(s1-s0))*10)/10;
+  }
+ }
+ return null;
+}
+
+const freshVal=(sig)=>sig&&sig.fresh&&Number.isFinite(Number(sig.value))?Number(sig.value):null;
+function cellArray(sigs,prefix){
+ const out=[];
+ for(let i=1;i<=14;i++){const v=freshVal(sigs?.[prefix+i]);if(v!==null)out.push(v);}
+ return out;
+}
+
+// How many cells sit in series, derived from the pack voltage and the cell
+// channels rather than assumed, so a different pack does not silently mis-scale.
+export function seriesCount(snapshot={}){
+ const cells=cellArray(snapshot,'cell'),pack=freshVal(snapshot.voltage);
+ if(cells.length){
+  const mean=cells.reduce((a,b)=>a+b,0)/cells.length;
+  if(pack&&mean>2.5){
+   const n=Math.round(pack/mean);
+   if(n>=4&&n<=32)return {count:n,basis:'pack voltage divided by the mean fresh cell voltage',channels:cells.length};
+  }
+  return {count:cells.length,basis:'number of fresh cell channels',channels:cells.length};
+ }
+ return {count:null,basis:'no fresh cell channels',channels:0};
+}
+
+// --- Charge level ------------------------------------------------------------
+export function estimateCharge(samples,snapshot={},nameplate_kwh=2.9){
+ const r={method:'resting open-circuit voltage, cross-checked against coulomb counting and the BMS figure',
+  series:seriesCount(snapshot),rest_threshold_a:REST_CURRENT_A,
+  ocv:{status:'unavailable',cell_v:null,soc_pct:null,samples_at_rest:0,reason:''},
+  coulomb:{status:'unavailable',soc_pct:null,ah_moved:null,reason:''},
+  bms:{soc_pct:freshVal(snapshot.soc),soe_pct:freshVal(snapshot.soe)},
+  agreement:null,best_estimate_pct:null,best_estimate_basis:null,
+  usable_energy_remaining_wh:null,
+  limits:'The open-circuit curve is a generic 4.2 V cell reference, not a curve measured for this pack. Treat the result as a cross-check on the BMS figure.'};
+ const rows=(samples||[]).filter(s=>s?.signals);
+ // rest samples: current near zero, with a fresh pack or cell voltage
+ const rest=rows.filter(s=>{const i=freshVal(s.signals.current);return i!==null&&Math.abs(i)<=REST_CURRENT_A;});
+ r.ocv.samples_at_rest=rest.length;
+ const n=r.series.count;
+ let cellV=null;
