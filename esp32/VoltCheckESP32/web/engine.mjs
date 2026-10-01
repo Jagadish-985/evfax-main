@@ -63,7 +63,7 @@ export function decode(f){if(f.ext||f.rtr)return {};const d=f.data,u=i=>d[i]|d[i
  if(id===0x13d&&d.length>=6)v.delta_soc=u(4)/100;
  if(id===0x141&&d.length>=8){v.voltage=u(0)/100;v.imbalance=u(2)/10000;}
  if(id===0x14d&&d.length>=8){v.bms_soh=u(4)/100;v.max_cell_soh=u(4)/100;v.min_cell_soh=u(6)/100;}
- if(id===0x50&&d.length>=8){v.range_display_km=d[6];v.display_fan=!!((d[7]>>4)&1);}
+ if(id===0x200&&d.length>=8){v.range_display_km=d[6];v.display_fan=!!((d[7]>>4)&1);}
  if(id===0x510&&d.length>=4){v.rpm=Math.trunc(si(u(2))*5/6);v.tc_rpm=v.rpm;}
  if([0x132,0x133,0x134].includes(id)&&d.length>=8){const start=1+(id-0x132)*4;for(let i=0;i<4;i++)v['cell'+(start+i)]=u(i*2)/10000;}
  if(id===0x135&&d.length>=4){v.cell13=u(0)/10000;v.cell14=u(2)/10000;}if(id===0x135&&d.length>=8){v.afe_die_temp=si(u(4))/100;v.current=si(u(6))/100;v.pack_current=v.current;}
@@ -114,12 +114,12 @@ export function decode(f){if(f.ext||f.rtr)return {};const d=f.data,u=i=>d[i]|d[i
  return v;}
 export class Check{
  // A guided check proves a control was operated. The resting state is always
- // confirmed the strict way: two distinct frames carrying it, at least 50 ms apart.
+ // confirmed the strict way: two distinct frames carrying it, at least 200 ms apart.
  // How the ACTION is proved depends on the control:
  //   steady    - held states (key, stand, brakes, beam) must also survive two frames.
  //   momentary - indicators blink and a horn press is brief. 0x102 and 0x103 are
  //               broadcast at ~1 Hz, so such an activation is caught by exactly one
- //               frame and can never span 50 ms. For these, one fresh frame showing
+ //               frame and can never span 200 ms. For these, one fresh frame showing
  //               the activation, strictly newer than the confirmed resting state, is
  //               the evidence. Pulses are counted and reported.
  constructor(step,boot,seq,after_us,now=Date.now()){
@@ -157,10 +157,10 @@ export class Check{
                         source:key,source_origin:src.origin,rule:'pulse'});
     this.status='observed';this.phase='done';return;
    }
-   // steady: two distinct frames at least 50 ms apart
+   // steady: two distinct frames at least 200 ms apart
    if(this.first===null)this.first=f.t;
    this.count++;
-   if(this.count>=2&&f.t-this.first>=50000){
+   if(this.count>=2&&f.t-this.first>=200000){
     this.firedSource=key;
     this.evidence.push({phase:this.phase,value:expected,boot,frame:f,phone_epoch_ms:wall,
                         source:key,source_origin:src.origin,rule:'dwell'});
@@ -179,7 +179,7 @@ export class Check{
    mode:this.step.mode,kind:this.step.kind,status:this.status,phase:this.phase,reason:this.reason,
    observed_from:any?this.baseline:this.step.from,observed_to:any?this.changed:this.step.to,
    rule:this.step.kind==='momentary'?'one fresh activation frame (bus sends this id at about 1 Hz)'
-                                    :'two distinct frames at least 50 ms apart',
+                                    :'two distinct frames at least 200 ms apart',
    sources_declared:this.sources.map(x=>'0x'+x.can_id.toString(16)+'/b'+x.byte+'.'+x.bit+' ('+x.origin+')'),
    source_observed:this.firedSource,source_activity:this.sourcesSeen,pulses:this.pulses,
    evidence:this.evidence};
@@ -499,3 +499,150 @@ export function estimateCharge(samples,snapshot={},nameplate_kwh=2.9){
  r.ocv.samples_at_rest=rest.length;
  const n=r.series.count;
  let cellV=null;
+ const snapCells=cellArray(snapshot,'cell');
+ if(snapCells.length>=8)cellV=snapCells.reduce((a,b)=>a+b,0)/snapCells.length;
+ else if(n&&freshVal(snapshot.voltage))cellV=freshVal(snapshot.voltage)/n;
+ const atRest=Math.abs(freshVal(snapshot.current)??999)<=REST_CURRENT_A;
+ if(cellV===null)r.ocv.reason='No fresh cell channels or pack voltage to derive a cell voltage from.';
+ else if(!atRest)r.ocv.reason=`The pack was not at rest at the end of the recording (${freshVal(snapshot.current)} A); open-circuit voltage needs |current| below ${REST_CURRENT_A} A.`;
+ else{
+  r.ocv.cell_v=Math.round(cellV*10000)/10000;
+  r.ocv.soc_pct=socFromOcv(cellV);
+  r.ocv.status='estimated';
+  r.ocv.reason=`Mean of ${snapCells.length||0} fresh cell channels at ${freshVal(snapshot.current)} A.`;
+ }
+ // coulomb counting referenced to the first rest point
+ const pts=rows.filter(s=>freshVal(s.signals.current)!==null).map(s=>({t:s.epoch_ms,i:freshVal(s.signals.current)})).sort((a,b)=>a.t-b.t);
+ if(pts.length>=2){
+  let ah=0;
+  for(let k=1;k<pts.length;k++){
+   const dt=(pts[k].t-pts[k-1].t)/1000;
+   if(dt>0&&dt<=CAPACITY_MAX_GAP_S)ah+=(pts[k].i+pts[k-1].i)/2*dt/3600;
+  }
+  r.coulomb.ah_moved=Math.round(ah*1000)/1000;
+  r.coulomb.status='reference_only';
+  r.coulomb.reason='Charge moved during the recording. Converting this to a charge level needs a known pack capacity in Ah, which requires a completed capacity measurement.';
+ }else r.coulomb.reason='Fewer than two samples with a fresh current reading.';
+ // agreement between the independent estimate and the BMS
+ if(r.ocv.soc_pct!==null&&r.bms.soc_pct!==null){
+  const d=Math.round((r.ocv.soc_pct-r.bms.soc_pct)*10)/10;
+  r.agreement={difference_pct:d,abs_difference_pct:Math.abs(d),
+   verdict:Math.abs(d)<=5?'consistent':Math.abs(d)<=10?'minor divergence':'significant divergence',
+   note:Math.abs(d)>10?'The BMS figure and the open-circuit estimate disagree by more than 10 points. Check the cell voltages and re-read after a longer rest.':''};
+ }
+ // EKF uses the whole moving recording, not just a resting instant, so it is
+ // preferred whenever it has enough samples to converge; OCV is the fallback
+ // at rest, and the BMS figure is the last resort when neither measured.
+ r.ekf=estimateChargeEKF(samples,snapshot,nameplate_kwh,estimateResistance(samples));
+ r.best_estimate_pct=r.ekf.soc_pct??r.ocv.soc_pct??r.bms.soc_pct;
+ r.best_estimate_basis=r.ekf.soc_pct!==null?'EKF (2nd-order RC model)':r.ocv.soc_pct!==null?'resting open-circuit voltage':r.bms.soc_pct!==null?'BMS-reported value':null;
+ if(r.best_estimate_pct!==null&&Number.isFinite(nameplate_kwh))
+  r.usable_energy_remaining_wh=Math.round(nameplate_kwh*1000*r.best_estimate_pct/100);
+ return r;
+}
+
+// --- Internal resistance -----------------------------------------------------
+// Needs a real load step. A parked scooter drawing a fraction of an amp cannot
+// resolve it: the voltage channel is quantised in tens of millivolts, so a small
+// step produces a resistance dominated by rounding.
+export function estimateResistance(samples){
+ const r={status:'not_measurable',median_mohm:null,samples_used:0,largest_step_a:0,
+  voltage_quantum_mv:null,min_step_a:IR_MIN_STEP_A,reason:'',
+  method:'median of dV/dI across current steps of at least '+IR_MIN_STEP_A+' A, discharge negative'};
+ const pts=(samples||[]).filter(s=>s?.signals&&freshVal(s.signals.current)!==null&&freshVal(s.signals.voltage)!==null)
+  .map(s=>({t:s.epoch_ms,i:freshVal(s.signals.current),v:freshVal(s.signals.voltage)})).sort((a,b)=>a.t-b.t);
+ if(pts.length<2){r.reason='Fewer than two samples carried fresh current and voltage.';return r;}
+ // The channel's resolution, measured only while the current is steady. Taking it
+ // from the load steps themselves would set the noise floor above the very signal
+ // the measurement depends on, and reject every usable step.
+ const quiet=[];
+ for(let k=1;k<pts.length;k++){
+  const di=Math.abs(pts[k].i-pts[k-1].i),d=Math.abs(pts[k].v-pts[k-1].v);
+  if(di<IR_MIN_STEP_A&&d>1e-9)quiet.push(d);
+ }
+ const quantum=quiet.length?Math.min(...quiet):null;
+ r.voltage_quantum_mv=quantum!==null?Math.round(quantum*10000)/10:null;
+ const ok=[];
+ for(let k=1;k<pts.length;k++){
+  const dt=(pts[k].t-pts[k-1].t)/1000,di=pts[k].i-pts[k-1].i,dv=pts[k].v-pts[k-1].v;
+  r.largest_step_a=Math.max(r.largest_step_a,Math.abs(di));
+  if(dt<=0||dt>IR_MAX_STEP_S)continue;
+  if(Math.abs(di)<IR_MIN_STEP_A)continue;
+  if(quantum!==null&&Math.abs(dv)<quantum*3)continue;   // below the noise floor
+  const R=dv/di*1000;
+  if(R>0&&R<1000)ok.push(R);   // a negative or absurd value is noise, not a measurement
+ }
+ r.samples_used=ok.length;
+ r.largest_step_a=Math.round(r.largest_step_a*1000)/1000;
+ if(!ok.length){
+  r.reason=r.largest_step_a>=IR_MIN_STEP_A
+   ?`Current steps of at least ${IR_MIN_STEP_A} A were seen, but none produced a usable voltage response.`
+   :`No current step of at least ${IR_MIN_STEP_A} A was recorded; the largest was ${r.largest_step_a} A`
+   +(r.voltage_quantum_mv?`, and the voltage channel resolves to ${r.voltage_quantum_mv} mV`:'')
+   +'. Internal resistance needs a load step, such as accelerating from rest while recording.';
+  return r;
+ }
+ ok.sort((a,b)=>a-b);
+ r.median_mohm=Math.round(ok[Math.floor(ok.length/2)]*10)/10;
+ r.status='estimated';
+ r.reason=`Median of ${ok.length} qualifying current steps.`;
+ return r;
+}
+
+// --- Overall health ----------------------------------------------------------
+// A verdict is only formed from indicators that were actually measured, and the
+// report says which measurement would raise the confidence.
+export function assessHealth(samples,snapshot={},capacity=null,nameplate_kwh=2.9){
+ const cells=cellArray(snapshot,'cell');
+ const cellSoh=cellArray(snapshot,'cell_soh');
+ const temps=[];for(let i=1;i<=5;i++){const v=freshVal(snapshot['temp'+i]);if(v!==null)temps.push(v);}
+ const spread=cells.length>=2?(Math.max(...cells)-Math.min(...cells))*1000:null;
+ let band=null;
+ if(spread!==null)for(const [limit,name] of IMBALANCE_BANDS){if(spread<limit){band=name;break;}}
+ const resistance=estimateResistance(samples);
+ const indicators=[];
+ // 1. measured capacity against nameplate
+ if(capacity&&capacity.status==='measured'&&capacity.capacity_soh_pct!=null)
+  indicators.push({id:'capacity',label:'Usable capacity against nameplate',weight:'primary',
+   value:capacity.capacity_soh_pct+' %',verdict:capacity.capacity_soh_pct>=80?'within normal service range':'below the usual replacement threshold',
+   basis:'measured this inspection'});
+ else indicators.push({id:'capacity',label:'Usable capacity against nameplate',weight:'primary',
+   value:null,verdict:'not measured',basis:capacity?.reason||'no capacity measurement in this recording'});
+ // 2. internal resistance
+ indicators.push({id:'resistance',label:'Pack internal resistance',weight:'primary',
+  value:resistance.median_mohm!==null?resistance.median_mohm+' mOhm':null,
+  verdict:resistance.status==='estimated'?'measured, no new-pack baseline to compare against':'not measurable',
+  basis:resistance.reason});
+ // 3. cell balance
+ indicators.push({id:'imbalance',label:'Cell voltage spread',weight:'screening',
+  value:spread!==null?Math.round(spread*10)/10+' mV across '+cells.length+' channels':null,
+  verdict:band?({tight:'tight',normal:'normal',watch:'wider than typical, worth rechecking',attention:'wide, needs attention'})[band]:'not assessed',
+  basis:spread!==null?'resting cell channels at the end of the recording':'fewer than two fresh cell channels'});
+ // 4. BMS-reported figures, kept separate
+ indicators.push({id:'bms_soh',label:'BMS-reported state of health',weight:'reported',
+  value:freshVal(snapshot.bms_soh)!==null?freshVal(snapshot.bms_soh)+' %':null,
+  verdict:'vehicle-reported, not independently verified',
+  basis:cellSoh.length?`${cellSoh.length} per-cell channels, ${Math.min(...cellSoh)}-${Math.max(...cellSoh)} %`:'pack-level channel only'});
+ // 5. temperature spread
+ indicators.push({id:'temperature',label:'Battery temperature spread',weight:'screening',
+  value:temps.length>=2?Math.round((Math.max(...temps)-Math.min(...temps))*10)/10+' °C across '+temps.length+' channels':null,
+  verdict:temps.length>=2?((Math.max(...temps)-Math.min(...temps))<=5?'even':'uneven, recheck under load'):'not assessed',
+  basis:temps.length?'temperature channels at the end of the recording':'no fresh temperature channels'});
+ const measured=indicators.filter(x=>x.value!==null);
+ const primary=indicators.filter(x=>x.weight==='primary'&&x.value!==null);
+ const concerns=indicators.filter(x=>/attention|below the usual/.test(x.verdict||''));
+ // Confidence is how many of the two primary measurements (capacity, internal
+ // resistance) actually completed this inspection - 0, 1 or 2 - independent of
+ // which grade that produced. A concern found from screening alone (for example
+ // a wide cell spread with neither primary measurement taken) is still reported
+ // at low confidence: the grade says what was found, confidence says how much
+ // was actually measured to find it.
+ const primaryTotal=indicators.filter(x=>x.weight==='primary').length;
+ const confidence=primary.length>=primaryTotal?'high':primary.length===1?'moderate':'low';
+ const confidence_basis=`${primary.length} of ${primaryTotal} primary measurements completed `
+  +'(usable capacity, internal resistance)'+(primary.length?': '+primary.map(x=>x.label.toLowerCase()).join(', '):'');
+ let grade,summary;
+ if(concerns.length){grade='attention';
+  summary='One or more indicators need attention: '+concerns.map(c=>c.label.toLowerCase()).join(', ')+'.';}
+ else if(primary.length>=1){grade='no_degradation_indicators';
+  summary='No degradation indicator exceeded its threshold on the measurements this inspection could take.';}
