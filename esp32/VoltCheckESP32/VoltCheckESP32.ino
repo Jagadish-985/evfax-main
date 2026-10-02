@@ -7,7 +7,7 @@
 // TX23 is controller TX to transceiver CTX. RX22 receives transceiver CRX.
 // TWAI listen-only disables acknowledgements/error-frame transmissions.
 WebServer server(80);
-constexpr uint32_t CAP=1024;
+constexpr uint32_t CAP=2048;
 struct Frame { uint64_t t; uint32_t seq,id; uint8_t ext,rtr,dlc,data[8]; };
 Frame ringbuf[CAP];uint32_t nextSeq=0,bootId;bool canOK=false;
 portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
@@ -33,3 +33,18 @@ void framesHandler(){
  out="{\"boot\":"+String(bootId)+",\"can_ok\":"+String(canOK?"true":"false")+",\"now_us\":"+String((unsigned long long)esp_timer_get_time());
  out+=",\"next\":"+String(head)+",\"cursor\":"+String(since+copied)+",\"lost\":"+String(lost);
  out+=",\"missed\":"+String(s.rx_missed_count)+",\"overrun\":"+String(s.rx_overrun_count)+",\"bus_errors\":"+String(s.bus_error_count)+",\"free_heap\":"+String(ESP.getFreeHeap())+",\"frames\":[";
+ for(uint32_t i=0;i<copied;i++){Frame &f=batch[i];if(i)out+=",";out+="["+String(f.seq)+","+String((unsigned long long)f.t)+","+String(f.id)+","+String(f.ext)+","+String(f.rtr)+","+String(f.dlc);if(!f.rtr)for(int j=0;j<min((int)f.dlc,8);j++)out+=","+String(f.data[j]);out+="]";}
+ out+="]}";server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",out);
+}
+void assetsHandler(){
+ String uri=server.uri();if(uri=="/")uri="/index.html";
+ for(const auto &a:WEB_ASSETS)if(uri==a.path){
+  server.sendHeader("Content-Encoding","gzip");server.sendHeader("Cache-Control","no-cache");
+  server.sendHeader("X-Content-Type-Options","nosniff");
+  server.send_P(200,a.mime,(const char*)a.data,a.size);return;
+ }
+ server.send(404,"text/plain","Not found");
+}
+void setup(){
+ Serial.begin(115200);bootId=esp_random();
+ twai_general_config_t g=TWAI_GENERAL_CONFIG_DEFAULT(GPIO_NUM_23,GPIO_NUM_22,TWAI_MODE_LISTEN_ONLY);
