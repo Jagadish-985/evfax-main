@@ -646,3 +646,91 @@ export function assessHealth(samples,snapshot={},capacity=null,nameplate_kwh=2.9
   summary='One or more indicators need attention: '+concerns.map(c=>c.label.toLowerCase()).join(', ')+'.';}
  else if(primary.length>=1){grade='no_degradation_indicators';
   summary='No degradation indicator exceeded its threshold on the measurements this inspection could take.';}
+ else{grade='insufficient_evidence';
+  summary='Neither usable capacity nor internal resistance could be measured, so overall health was not established. '
+   +'The screening indicators below are consistent with a pack in service but cannot establish its condition.';}
+ const missing=[];
+ if(!primary.some(x=>x.id==='capacity'))missing.push('a capacity measurement: ride or charge until the state of charge has moved at least '+CAPACITY_MIN_DELTA_SOC+' % while recording');
+ if(!primary.some(x=>x.id==='resistance'))missing.push('a load step of at least '+IR_MIN_STEP_A+' A while recording, for internal resistance');
+ return {grade,confidence,confidence_basis,summary,indicators,measured_count:measured.length,
+  series:seriesCount(snapshot),resistance,
+  cell_spread_mv:spread!==null?Math.round(spread*10)/10:null,imbalance_band:band,
+  to_raise_confidence:missing,
+  limits:'Screening indicators cannot replace a capacity or resistance measurement. Thresholds are general service-screening values, not manufacturer limits. No single health percentage is reported unless it was measured.'};
+}
+
+// === EKF-based state of charge (second-order RC equivalent-circuit model) ===
+// Supersedes the single-sample open-circuit reading as the primary charge-level
+// estimate whenever the recording has enough moving samples to run a filter.
+// This follows the direction of the cited literature review (Fu et al. 2022:
+// second-order ECM with EKF; Zhang et al. 2023: adaptive EKF with an improved
+// residual-covariance estimator) rather than any one paper's tuned parameters,
+// which were not available to reproduce. R0 (series resistance) is taken from
+// estimateResistance() when a real load step occurred this inspection; R1/C1/
+// R2/C2 (polarization) are generic Li-ion defaults, since identifying two RC
+// time constants needs a dedicated pulse-relaxation test this inspection does
+// not run. The filter still outputs a result without that test - it is just
+// less certain away from rest, which is why its own uncertainty (soc_stddev_pct)
+// is reported alongside the estimate rather than hidden.
+export const EKF_PARAMS={R1:0.010,C1:1500,R2:0.020,C2:15000,R0_fallback_ohm:0.040,
+ q_soc:1e-6,q_v1:1e-7,q_v2:1e-7,r_meas:0.0009,min_samples:3};
+
+function cellOcv(socPct){ // inverse of socFromOcv: cell voltage at a given SoC %
+ const c=OCV_CURVE,s=Math.max(0,Math.min(100,socPct));
+ for(let i=1;i<c.length;i++){const [v0,s0]=c[i-1],[v1,s1]=c[i];if(s<=s1)return v0+(s-s0)/(s1-s0)*(v1-v0);}
+ return c[c.length-1][0];
+}
+function cellOcvSlope(socPct){ // d(cell OCV)/d(SoC), V per 1 %
+ const c=OCV_CURVE,s=Math.max(0.01,Math.min(99.99,socPct));
+ for(let i=1;i<c.length;i++){const [v0,s0]=c[i-1],[v1,s1]=c[i];if(s<=s1)return (v1-v0)/(s1-s0);}
+ return (c[c.length-1][0]-c[c.length-2][0])/(c[c.length-1][1]-c[c.length-2][1]);
+}
+const m3mul=(A,B)=>A.map((row,i)=>B[0].map((_,j)=>row.reduce((sum,_,k)=>sum+A[i][k]*B[k][j],0)));
+const m3T=A=>A[0].map((_,j)=>A.map(row=>row[j]));
+
+export function estimateChargeEKF(samples,snapshot={},nameplate_kwh=2.9,resistanceEstimate=null){
+ const series=seriesCount(snapshot).count||14;
+ const nominalPackV=cellOcv(50)*series;
+ const Qn_ah=Math.max(0.1,(nameplate_kwh*1000)/nominalPackV);
+ const measuredR0=resistanceEstimate&&resistanceEstimate.status==='estimated'?resistanceEstimate.median_mohm/1000:null;
+ const R0=measuredR0!==null?measuredR0:EKF_PARAMS.R0_fallback_ohm;
+ const {R1,C1,R2,C2,q_soc,q_v1,q_v2,r_meas,min_samples}=EKF_PARAMS;
+ const pts=(samples||[]).filter(s=>s?.signals&&freshVal(s.signals.current)!==null&&freshVal(s.signals.voltage)!==null)
+  .map(s=>({t:s.epoch_ms,i:freshVal(s.signals.current),v:freshVal(s.signals.voltage),soc:freshVal(s.signals.soc)}))
+  .sort((a,b)=>a.t-b.t);
+ const r={status:'unavailable',soc_pct:null,soc_stddev_pct:null,samples_used:pts.length,
+  series_cells:series,nameplate_ah:Math.round(Qn_ah*100)/100,
+  r0_mohm_used:Math.round(R0*1000*10)/10,r0_source:measuredR0!==null?'measured this inspection (load step)':'generic default, not identified for this pack',
+  method:'Extended Kalman Filter, second-order RC equivalent circuit model',reason:'',
+  limits:'R1/C1/R2/C2 are generic Li-ion polarization defaults. Only R0 can be data-derived, and only when a real load step occurred. The filter is most certain near the samples it was given and less certain extrapolating far from them.'};
+ if(pts.length<min_samples){r.reason=`Fewer than ${min_samples} samples carried fresh current and voltage.`;return r;}
+ let soc0=Number.isFinite(pts[0].soc)?pts[0].soc:50;
+ let x=[soc0,0,0];
+ let P=[[25,0,0],[0,0.01,0],[0,0,0.01]];
+ const Q=[[q_soc,0,0],[0,q_v1,0],[0,0,q_v2]];
+ for(let k=1;k<pts.length;k++){
+  const dt=(pts[k].t-pts[k-1].t)/1000;
+  if(dt<=0||dt>CAPACITY_MAX_GAP_S*4)continue;
+  const I=pts[k].i,Idis=-I; // Idis positive during discharge; I follows the project's negative-on-discharge convention
+  const a1=Math.exp(-dt/(R1*C1)),a2=Math.exp(-dt/(R2*C2));
+  const xp=[x[0]-(I*dt)/(3600*Qn_ah)*100, x[1]*a1+Idis*R1*(1-a1), x[2]*a2+Idis*R2*(1-a2)];
+  const F=[[1,0,0],[0,a1,0],[0,0,a2]];
+  const Pp=(()=>{const FP=m3mul(F,P),FPFt=m3mul(FP,m3T(F));return FPFt.map((row,i)=>row.map((v,j)=>v+Q[i][j]));})();
+  const hx=series*cellOcv(xp[0])-xp[1]-xp[2]+I*R0;
+  const H=[series*cellOcvSlope(xp[0]),-1,-1];
+  const PHt=[0,1,2].map(i=>Pp[i][0]*H[0]+Pp[i][1]*H[1]+Pp[i][2]*H[2]);
+  const S=H[0]*PHt[0]+H[1]*PHt[1]+H[2]*PHt[2]+r_meas;
+  const K=PHt.map(v=>v/S);
+  const y=pts[k].v-hx;
+  x=[xp[0]+K[0]*y,xp[1]+K[1]*y,xp[2]+K[2]*y];
+  x[0]=Math.max(0,Math.min(100,x[0]));
+  const KH=K.map(k_i=>H.map(h_j=>k_i*h_j));
+  const ImKH=[0,1,2].map(i=>[0,1,2].map(j=>(i===j?1:0)-KH[i][j]));
+  P=m3mul(ImKH,Pp);
+ }
+ r.status='estimated';r.soc_pct=Math.round(x[0]*10)/10;
+ r.soc_stddev_pct=Math.round(Math.sqrt(Math.max(0,P[0][0]))*100)/100;
+ r.v1_v=Math.round(x[1]*1000)/1000;r.v2_v=Math.round(x[2]*1000)/1000;
+ r.reason=`Converged over ${pts.length} samples spanning the recording; R0 ${r.r0_source}.`;
+ return r;
+}
