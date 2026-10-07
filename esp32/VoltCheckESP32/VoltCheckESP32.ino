@@ -48,3 +48,13 @@ void assetsHandler(){
 void setup(){
  Serial.begin(115200);bootId=esp_random();
  twai_general_config_t g=TWAI_GENERAL_CONFIG_DEFAULT(GPIO_NUM_23,GPIO_NUM_22,TWAI_MODE_LISTEN_ONLY);
+ g.tx_queue_len=0;g.rx_queue_len=256;
+ twai_timing_config_t t=TWAI_TIMING_CONFIG_500KBITS();twai_filter_config_t f=TWAI_FILTER_CONFIG_ACCEPT_ALL();
+ canOK=twai_driver_install(&g,&t,&f)==ESP_OK;
+ if(canOK)canOK=twai_start()==ESP_OK;
+ if(canOK)canOK=xTaskCreatePinnedToCore(receiveTask,"can-rx",4096,nullptr,3,nullptr,1)==pdPASS;
+ WiFi.mode(WIFI_AP);WiFi.setSleep(false);WiFi.softAP("VoltCheck-CAN","VoltCheck29",1,0,1);
+ server.on("/frames",HTTP_GET,framesHandler);server.onNotFound(assetsHandler);server.begin();
+ Serial.printf("VoltCheck standalone: http://192.168.4.1/ | CAN receiver: %s | heap: %u\n",canOK?"ready":"FAILED",ESP.getFreeHeap());
+}
+void loop(){server.handleClient();delay(1);}
