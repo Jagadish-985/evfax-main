@@ -102,3 +102,17 @@ const _health=assessHealth(_samples,sn,_capacity,PROFILE.nameplate_kwh);const _b
  async exportPhotos(id){await this.ready;return this.exclusive(async()=>{
   const {photoFiles,photoManifest}=await this._exportParts(id);
   if(!photoManifest.length)throw Error('No photographs recorded for this inspection');
+  return zip({...photoFiles,'photos.json':JSON.stringify(photoManifest,null,2)});});}
+ async exportTelemetryCsv(id){await this.ready;return this.exclusive(async()=>{
+  const {rows}=await this._exportParts(id);
+  if(!rows.length)throw Error('No telemetry samples recorded for this inspection');
+  return new Blob([csv(rows)],{type:'text/csv'});});}
+ async exportRawCan(id){await this.ready;return this.exclusive(async()=>{
+  const {frames}=await this._exportParts(id);
+  if(!frames.length)throw Error('No raw CAN frames recorded for this inspection');
+  return new Blob([frames.map(f=>JSON.stringify(f)).join('\n')],{type:'application/x-ndjson'});});}
+}
+export const station=typeof window!=='undefined'?new BrowserStation():null;
+export async function stationApi(path,data){await station.ready;return station.api(path,data);}
+export async function downloadEvidence(id){const blob=await station.export(id),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=id+'-evidence.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}
+if(station){station.start().catch(e=>{station.error=e.message;station.storageError=e.message;});window.addEventListener('pagehide',()=>{try{let x=JSON.parse(localStorage.getItem('voltcheck-esp32-recorder')||'null');if(x?.id===station.tabId)localStorage.removeItem('voltcheck-esp32-recorder');}catch{}});}
