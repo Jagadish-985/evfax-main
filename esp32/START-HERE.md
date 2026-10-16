@@ -19,7 +19,7 @@ The inspection sequence, vehicle catalogue/images, owner intake, nine guided con
 5. Select the correct USB port. Verify, then Upload. Serial Monitor speed is 115200 baud.
 6. Reconnect only your previously verified CAN wiring and power arrangement.
 
-Firmware uses TX GPIO21 to transceiver CTX, RX GPIO19 from transceiver CRX, 3.3 V transceiver power and common reference as required by the verified wiring. It listens at 500 kbps using TWAI_MODE_LISTEN_ONLY with no CAN transmit function. It cannot receive CAN FD. This software does not verify the vehicle connector pinout or provide galvanic isolation.
+Firmware uses TX GPIO23 to transceiver CTX, RX GPIO22 from transceiver CRX, 3.3 V transceiver power and common reference as required by the verified wiring. It listens at 500 kbps using TWAI_MODE_LISTEN_ONLY with no CAN transmit function. It cannot receive CAN FD. This software does not verify the vehicle connector pinout or provide galvanic isolation.
 
 ## 2. Open the website
 
@@ -39,3 +39,36 @@ One Wi-Fi client and one recording tab are supported. Keep the browser visible a
    Checks 1-8 read switch bits on CAN 0x102 and require a stated direction. Check 9, **Boot lock and open**, reads the boot/seat lock bit on 0x103 and accepts a change in either direction, because the resting polarity of that bit has not been confirmed on a vehicle. If a check never completes, see "Signal mapping check" below before assuming the switch is faulty.
 5. Complete all nine checks or mark an unavailable check as not observed with a reason. Complete the five manual observations.
 6. Optional: photograph the vehicle from the Review step. Ten slots are offered (VIN plate, front, left, right, rear, odometer, battery casing, charging port, boot, damage). Images are downscaled to 1600 px JPEG in the browser, hashed with SHA-256 and stored with the inspection; the camera original is not kept. The report lists which views were and were not captured.
+7. Optional: record a road phase only while operating safely; start/stop while parked. GPS limitation is explained below.
+8. Finalize, download the PDF, Report JSON and evidence ZIP. Reopen finalized reports from Records on the same browser.
+
+A report remains attention/incomplete if required signals are unavailable, a check is not observed, a manual item needs attention or capture quality is insufficient. The report is an inspection record, not OEM or accredited battery certification. Displayed BMS SOH is labelled separately from a measured usable-capacity result.
+
+## Signal mapping check
+
+The V6 reference map places the switch bits on CAN 0x102: front brake, rear brake and high beam in byte 0; horn in byte 1 bit 1; left, right and centre indicators in byte 2 bits 0-2; side stand and key in byte 4 bits 0 and 3. This build uses exactly those positions. They are a reference interpretation and have not been confirmed against every vehicle and firmware version.
+
+If the indicator, horn or boot check never completes, open **Settings > Signal mapping check** before concluding the switch is faulty:
+
+1. Choose the control.
+2. Press **Record resting state**. Every CAN identifier currently on the bus is captured.
+3. Operate the control and hold it, then press **Capture while held**.
+4. The table lists every byte and bit that changed, the identifier it changed on, and whether this build already names it.
+
+Read it as follows. A row whose last column names the control means the mapping here is correct and the switch is reaching the bus, so the check is failing for another reason (freshness, dwell, or lost frames). A row marked *unmapped* is where the signal actually lives on this vehicle, and the decoder in `web/engine.mjs` needs that position. No rows at all means the control is not reported on the segment being tapped. Values that change on their own, such as the odometer and pack counters, will appear in the table too, so hold the control steady while capturing.
+
+## Usable capacity
+
+The report gives a usable capacity only when the inspection actually observed charge moving. The browser integrates BMS-reported pack current over the recording and divides by the state-of-charge change between the endpoints. It needs at least 60 seconds of fresh current and state of charge and at least a 5 % change; recorder gaps longer than 5 seconds are excluded rather than integrated across. Below those thresholds the report says **not measured** and gives the reason, instead of printing a number that was never measured.
+
+This result depends on the BMS current scale and on the accuracy of its state-of-charge estimate. It is not an OEM capacity test, and it is reported separately from BMS-reported SoH so the two are never confused. Validate the current sign and scaling on your vehicle before quoting the figure to a buyer.
+
+## Faults and charger health
+
+Fault frame 0x104 is decoded into the 22 reference fault labels, collected across the whole session rather than only the closing snapshot, with first and last seen times. A report with any active fault bit cannot read as "observations complete". If 0x104 is never received, the report says so rather than reporting zero faults.
+
+Charger fields (0x190, 0x201, 0x203, 0x206, 0x208, 0x420-0x422, 0x460) are summarised as peak output power, current and voltage, input voltage, handshake presence and any stop or NACK value. A charging session that never happened is reported as **not observed**, not as a pass. To exercise it, plug the charger in during the inspection.
+
+## 4. Important differences from the laptop station
+
+**Records live on the phone/browser**, not in ESP32 permanent storage. Refresh resumes an inspection from IndexedDB but fails any in-progress transition check so it must be retried. Records do not follow the ESP32 to another phone. Clearing browser data, changing browser/origin, private mode or browser eviction may remove records. Export after each inspection and retain backups.
