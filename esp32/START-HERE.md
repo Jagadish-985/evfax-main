@@ -72,3 +72,32 @@ Charger fields (0x190, 0x201, 0x203, 0x206, 0x208, 0x420-0x422, 0x460) are summa
 ## 4. Important differences from the laptop station
 
 **Records live on the phone/browser**, not in ESP32 permanent storage. Refresh resumes an inspection from IndexedDB but fails any in-progress transition check so it must be retried. Records do not follow the ESP32 to another phone. Clearing browser data, changing browser/origin, private mode or browser eviction may remove records. Export after each inspection and retain backups.
+
+The recorder limits an inspection to approximately 64 MB of serialized evidence. At that limit it stops the session as interrupted and retains saved evidence for export. Exporting large sessions requires phone memory. No flash writes per CAN frame occur.
+
+**Phone GPS:** Android Chrome normally denies geolocation on http://192.168.4.1 because it is not HTTPS or localhost. The GPS button explains this rather than fabricating fixes. The rest of the inspection works without GPS; GPS CSV columns stay blank. For live phone GPS use the existing Android localhost/Termux station workflow. This release does not weaken Chrome security settings or install certificates. A future trusted HTTPS/app approach would be a separate implementation.
+
+**Range predictions:** No model has been trained or validated in this package. City/highway/mixed report values remain not assessed. Road-phase CSV preserves measurements for subsequent modelling.
+
+## 5. Export contents
+
+- photos/ and photos.json: operator photographs as JPEG, with slot, capture time, size and SHA-256. The same hashes appear in report.json, so the report checksum covers the images.
+- intake.json and report.json: inspection details and frozen report, including warranty terms, the capacity result, the fault register, charger observations and photo coverage.
+- raw_can.jsonl: received identifiers, payloads, software receive times, sequence and boot IDs.
+- telemetry.csv: decoded snapshots with per-signal age/freshness, transport counters and optional matched GPS.
+- range_training.csv: road-phase rows only; empty when no road phase was captured.
+- events.json: inspection events, gaps and restart/pause observations.
+- gps.json: actual fixes only; normally empty on direct ESP32 HTTP.
+- DATA-NOTES.txt: interpretation limits.
+
+CSV timing is measured, not assumed. Target snapshots are at most four per second; each underlying signal updates at its own CAN rate. The 2048-frame buffer and 128-frame batches can overflow under high traffic or long HTTP asset requests; losses remain visible. Validate current polarity, scaling and odometer before computing energy labels. Software receive timestamps are not CAN hardware arrival timestamps. GPS matching, when available on a secure origin, uses <=2 seconds and <=50 m reported horizontal accuracy.
+
+## 6. Editing and rebuilding
+
+The web/ directory contains editable copies of the existing interface and standalone backend modules. After changing assets, run `python3 build_assets.py` from this package's root to regenerate WebAssets.h, then compile/upload the sketch again. The website is embedded in that header; editing web/ alone does not update a flashed ESP32. Runtime needs no Python, but rebuilding assets uses the Python standard library.
+
+Fonts and bundled vendor library licence notices are retained. The same report checksum detects report changes; it is not a trusted issuer signature. No cloud sync is included.
+
+## Verification boundary
+
+Automated logic and browser tests use synthetic CAN frames. Target compilation and exact flash/RAM usage are recorded in BUILD-REPORT.txt. On-vehicle CAN throughput, physical passivity, power stability and phone screen-lock behaviour require testing on your actual hardware. Do a short stationary inspection first and inspect its exported evidence before relying on a resale assessment.
