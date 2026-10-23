@@ -13,3 +13,6 @@ with (root/'WebAssets.h').open('w') as out:
   for j in range(0,len(data),24):out.write(','.join(str(v) for v in data[j:j+24])+',\n')
   out.write('};\n');rows.append(f'{{"/{rel}","{mime}",asset_{i},sizeof(asset_{i})}}')
   manifest.append({'path':rel,'bytes':len(raw),'gzip_bytes':len(data),'sha256':hashlib.sha256(raw).hexdigest()})
+ out.write('const WebAsset WEB_ASSETS[] = {\n'+',\n'.join(rows)+'\n};\n')
+(root.parent/'asset-manifest.json').write_text(json.dumps({'total_gzip_bytes':total,'files':manifest},indent=2))
+print(f'{len(files)} assets, {total:,} compressed bytes embedded')

@@ -1,0 +1,77 @@
+{
+  "total_gzip_bytes": 1133924,
+  "files": [
+    {
+      "path": "START-HERE.md",
+      "bytes": 11721,
+      "gzip_bytes": 5357,
+      "sha256": "9a632c4f0a2d1c896d4e4e9d7e7b076bcd90f4873a19c6b4f8e9e8eb20476511"
+    },
+    {
+      "path": "app.js",
+      "bytes": 82328,
+      "gzip_bytes": 27060,
+      "sha256": "9d2c4c1f84ef37b0b07cadd2fa2401ea9300009e78398d2f63ea47ebfae9d18d"
+    },
+    {
+      "path": "catalogue/README.md",
+      "bytes": 4154,
+      "gzip_bytes": 1901,
+      "sha256": "d94d5c2253ccb4cdefe60b0cb97476e4e744fb2e4671950a193be708c5f75f04"
+    },
+    {
+      "path": "catalogue/ather-catalogue.json",
+      "bytes": 231262,
+      "gzip_bytes": 11185,
+      "sha256": "9d18fa6f7d750506cd6ea18c07bfbaf3a972b6cd83d2e4625a34dca67f40a068"
+    },
+    {
+      "path": "catalogue/ather-specifications.csv",
+      "bytes": 180056,
+      "gzip_bytes": 8268,
+      "sha256": "4d3364e04799076b508444850f44993b31ca6b55c9f99b3851566bcc99900665"
+    },
+    {
+      "path": "catalogue/ather-variants.csv",
+      "bytes": 2757,
+      "gzip_bytes": 642,
+      "sha256": "1cf384f515dde29bba511484ce4f12ea339522a494030da2ab210c5e501f30db"
+    },
+    {
+      "path": "catalogue/source-issues.json",
+      "bytes": 2153,
+      "gzip_bytes": 986,
+      "sha256": "513bed9065a98410ff867ffc812e1e2cc8d6dd02743a1059323cf6c5f8a490aa"
+    },
+    {
+      "path": "certificate.mjs",
+      "bytes": 28990,
+      "gzip_bytes": 11192,
+      "sha256": "3388d53cb38e6b4e8f5066dccc49f59b858c60b59d92006072c5424686f37fa6"
+    },
+    {
+      "path": "engine.mjs",
+      "bytes": 54670,
+      "gzip_bytes": 18294,
+      "sha256": "4d30a4c0d24aa752917379436033c63783e9b9f765574806aa8fd5df831f88ad"
+    },
+    {
+      "path": "fonts/DM-Sans.ttf",
+      "bytes": 240164,
+      "gzip_bytes": 108955,
+      "sha256": "8cd08d97e89c24d0aa92edd2f0f4c8ee6195eee9b7c9f154865a58b02f0c1c0d"
+    },
+    {
+      "path": "fonts/Montserrat-Bold.ttf",
+      "bytes": 454864,
+      "gzip_bytes": 190084,
+      "sha256": "bc6e854971cea46b463be6f9eef4d9cd52f51cfc1fc0dd90c9d3e6483dc0ec61"
+    },
+    {
+      "path": "fonts/Montserrat-Regular.ttf",
+      "bytes": 445928,
+      "gzip_bytes": 185960,
+      "sha256": "3e8abe50c44c82e2242e97d1ec8c0d385c4890cdc50447bcdb8605c81a38cfb2"
+    },
+    {
+      "path": "fonts/OFL-DM-Sans.txt",
