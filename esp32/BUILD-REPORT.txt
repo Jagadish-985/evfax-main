@@ -1,0 +1,22 @@
+VoltCheck standalone build and verification
+Date: 20 December 2026
+
+Target: classic ESP32-WROOM / ESP32 Dev Module, 4 MB flash.
+Arduino-ESP32: Espressif core 3.3.12 (previous report used 3.3.2; the sketch compiles unchanged on both).
+Partition: huge_app (3 MB app, no OTA).
+Target compile: PASS.
+Program storage: 2,045,568 / 3,145,728 bytes (65%).
+Static global RAM: 117,000 / 327,680 bytes (35%).
+Remaining before runtime allocations: 210,680 bytes. This is not measured running free heap.
+Website assets: 28 files, 1,113,927 compressed bytes in program flash.
+No filesystem image upload is needed.
+Upload to hardware: PASS. 2,031,552 bytes written, esptool hash verified, board boots with
+"CAN receiver: ready" and 150,412 bytes free heap. twai_driver_install, twai_start and the
+RX task all succeeded on the physical board.
+
+Firmware is unchanged in this revision. All changes are in the embedded web assets.
+
+Automated tests: 39 passed, 0 failed (10 Python, 29 JavaScript).
+- CAN decoding, signed current and unsupported/short payloads.
+- Both initial and target states; distinct frames and 200 ms dwell.
+- Pre-prompt/stale frames and action-batch reuse rejection.
