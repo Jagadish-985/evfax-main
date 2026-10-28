@@ -78,24 +78,24 @@ export function buildCertificate(report,{jsPDF,qr,fonts,photos=[]},{appendix=tru
  {const cap=report.battery_capacity||{};
   const ch=report.charge_level||{};
   row('Battery variant',variant,L,406,260,10.5);
-  row('Usable energy',cap.status=='measured'&&cap.usable_capacity_kwh!=null?cap.usable_capacity_kwh.toFixed(3)+' kWh':'Not measured',L,428,260,10.5);
-  para(cap.status=='measured'?'Measured this inspection; variant shown for comparison.'
+  row('Usable energy',cap.status==='measured'&&cap.usable_capacity_kwh!=null?cap.usable_capacity_kwh.toFixed(3)+' kWh':'Not measured',L,428,260,10.5);
+  para(cap.status==='measured'?'Measured this inspection; variant shown for comparison.'
        :'Nameplate variant; usable energy not measured.',L,447,260,7.4,GREY,1);}
  text('State of health*',L,472,12,false,GREY);
  para('BMS-reported value; not an independent capacity test.',L,487,260,7.4,GREY,1);
  const pct=fresh('bms_soh')&&s.bms_soh.value>=0&&s.bms_soh.value<=100?Number(s.bms_soh.value):null;
  arc(160,552,45,135,405,LIGHT,15);if(pct!==null)arc(160,552,45,135,135+270*pct/100,'#AEC1F2',15);
- text(pct==null?'N/A':Math.round(pct)+'%',160,542,pct==null?24:26,true,BLACK,'center');
+ text(pct===null?'N/A':Math.round(pct)+'%',160,542,pct===null?24:26,true,BLACK,'center');
  const cells=Array.from({length:14},(_,i)=>fresh('cell'+(i+1))?Number(s['cell'+(i+1)].value):null),complete=cells.every(x=>x!==null),actual=cells.filter(x=>x!==null),delta=complete?(Math.max(...actual)-Math.min(...actual))*1000:null;
- row('Cell voltage difference',delta==null?'Not assessed':(Math.round(delta*10)/10)+' mV',L,600,260,11.5);para('Calculated only when all 14 reference channels are fresh.',L,618,260,7.4,GREY,1);
+ row('Cell voltage difference',delta===null?'Not assessed':(Math.round(delta*10)/10)+' mV',L,600,260,11.5);para('Calculated only when all 14 reference channels are fresh.',L,618,260,7.4,GREY,1);
  {const w=report.battery_warranty||{};
-  const nv=v=>(v==null||v==undefined||v=='')?'Not verified':String(v);
-  const km=v=>(v==null||v==undefined)?'Not verified':Math.round(v).toLocaleString()+' km';
-  const mo=v=>(v==null||v==undefined)?'Not verified':v+' months';
+  const nv=v=>(v===null||v===undefined||v==='')?'Not verified':String(v);
+  const km=v=>(v===null||v===undefined)?'Not verified':Math.round(v).toLocaleString()+' km';
+  const mo=v=>(v===null||v===undefined)?'Not verified':v+' months';
   para('Owner-supplied warranty terms, recorded at intake. Not independently verified with the manufacturer; '
        +'confirm the applicable terms, registration date, distance and transfer conditions before relying on them.',306,409,259,7.6,GREY,4);
   const wrows=[['Distance limit',km(w.terms_km)],['Duration',mo(w.terms_months)],['Provider',nv(w.provider)],
-               ['In warranty period',nv(w.status=='unknown'?null:w.status)],
+               ['In warranty period',nv(w.status==='unknown'?null:w.status)],
                ['Remaining duration',mo(w.months_remaining)],['Remaining distance',km(w.km_remaining)]];
   for(const [i,[label,v]] of wrows.entries())row(label,v,306,460+i*24,259,11.3);}
  heading('Real range',L,639);
@@ -112,3 +112,89 @@ export function buildCertificate(report,{jsPDF,qr,fonts,photos=[]},{appendix=tru
   let bx=R-w1-gapEntries-w2;
   doc.setFillColor(BLUE);doc.rect(bx,ly,9,9,'F');
   text(lbl1,bx+9+gapSwatchText,ly-1,sz,false,GREY);
+  bx+=w1+gapEntries;
+  doc.setDrawColor('#D7DCE7');doc.setLineWidth(.8);doc.rect(bx,ly,9,9);
+  text(lbl2,bx+9+gapSwatchText,ly-1,sz,false,GREY);}
+ const chart={x:78,y:197,w:482,h:119};let min=actual.length?Math.min(...actual):0,max=actual.length?Math.max(...actual):0;
+ // A 1 mV spread is invisible on a 0-to-4.5 V axis, so the axis is zoomed to the
+ // readings themselves with at least 2 mV of headroom. The baseline is therefore
+ // not zero and is labelled as such directly under the chart.
+ const spread=actual.length?max-min:0,pad=Math.max(spread*0.3,0.002);
+ let lo=actual.length?min-pad:0,hi=actual.length?max+pad:4.5;
+ doc.setDrawColor(GREY);doc.setLineWidth(1);doc.line(chart.x,chart.y,chart.x,chart.y+chart.h);doc.line(chart.x,chart.y+chart.h,chart.x+chart.w,chart.y+chart.h);
+ text(actual.length?hi.toFixed(3)+' V':'V',72,chart.y-2,7,false,GREY,'right');text(actual.length?lo.toFixed(3)+' V':'No data',72,chart.y+chart.h-5,7,false,GREY,'right');
+ if(actual.length){const midv=(lo+hi)/2;text(midv.toFixed(3)+' V',72,chart.y+chart.h/2-3,7,false,GREY,'right');
+  doc.setDrawColor('#E5E8F1');doc.setLineWidth(.5);doc.line(chart.x,chart.y+chart.h/2,chart.x+chart.w,chart.y+chart.h/2);}
+ doc.setFont('Montserrat','normal');doc.setFontSize(10);doc.setTextColor(GREY);doc.text('Voltage (V)',40,290,{angle:90});
+ text('Cell channel',319,chart.y+chart.h+22,9,false,GREY,'center');
+ const gap=chart.w/14,bw=gap*.52;
+ cells.forEach((v,i)=>{const x=chart.x+i*gap+gap*.24;
+  if(v!==null){const h=Math.max(2,(v-lo)/(hi-lo)*chart.h);
+   doc.setFillColor(BLUE);doc.rect(x,chart.y+chart.h-h,bw,h,'F');
+   text(v.toFixed(4),x+bw/2,chart.y+chart.h-h-9,5.3,true,BLACK,'center');}
+  else{doc.setDrawColor('#D7DCE7');doc.setLineWidth(.8);doc.rect(x,chart.y+8,bw,chart.h-8);
+   text('n/a',x+bw/2,chart.y+chart.h/2,5.6,false,GREY,'center');}
+  text(i+1,x+bw/2,chart.y+chart.h+5,6.5,false,GREY,'center');});
+ if(actual.length)para('Vertical axis starts at '+lo.toFixed(3)+' V, not zero, so millivolt differences between cells are visible. '
+  +'Channels without a fresh reading are drawn empty and are never averaged or interpolated.',L,chart.y+chart.h+38,R-L,7.2,GREY,2);
+ if(!actual.length)text('No fresh cell-voltage channels were recorded.',314,260,11,false,GREY,'center');
+ heading('Voltage difference between cells',L,396,260,12);heading('Battery pack data',306,396,259,12);
+ row('Min voltage',complete?min.toFixed(4)+' V':'Not assessed',L,424,260,11);row('Max voltage',complete?max.toFixed(4)+' V':'Not assessed',L,446,260,11);
+ doc.setFillColor('#DCE1EA');doc.roundedRect(38,480,245,20,10,10,'F');if(delta!==null){let x=38+Math.min(100,delta)/100*245;doc.setDrawColor(BLUE);doc.setLineWidth(2.5);doc.line(x,480,x,500);text((Math.round(delta*10)/10)+' mV',Math.min(260,Math.max(50,x)),466,8,false,GREY,'center')}else text('Not assessed',160,485,9,false,GREY,'center');
+ text('0 mV',L,505,8,false,GREY);text('100 mV',290,505,8,false,GREY,'right');
+ para('A voltage spread is a snapshot, not an internal-resistance or capacity test.',L,524,260,7.4,GREY,2);
+ const pack=[['Fresh reference channels',actual.length+' / 14'],['State of charge*',value('soc','%',1)],['Pack temperature*',value('temp1','°C',1)],['Pack voltage*',value('voltage','V',2)],['Pack current*',value('current','A',2)]];
+ pack.forEach(([k,v],i)=>row(k,v,306,424+i*22,259,11));text('*As observed at time of test; reference units.',306,524,7.4,false,GREY);
+ heading('About This Assessment',L,552);
+ {let ay=590;   // gap below the heading rule at 577
+  const ap=t=>{ay=para(t,L,ay,R-L,7.1,GREY,8,true)+6;};
+  ap('This assessment provides a structured technical overview of the inspected electric two-wheeler, combining vehicle identification details, battery-management-system observations, individual cell-voltage information, guided electrical checks and technician-recorded physical inspection findings. The objective is to document the vehicle\u2019s observable condition at the time of inspection and provide a consolidated reference for evaluating its battery and selected electrical systems.');
+  ap('Diagnostic information is obtained through passive vehicle communication monitoring and interpreted using the configured Ather CAN reference decoder. Reported parameters, signal names, units and channel mappings are dependent on the accuracy and compatibility of the supplied reference definitions. The validity of these interpretations must therefore be considered in the context of the inspected vehicle, available communication data and measurement quality.');
+  ap('Battery-related indicators must be interpreted according to their actual measurement source. State of health and other battery-management parameters may represent values reported by the vehicle\u2019s BMS rather than independently established laboratory measurements. Usable battery energy, internal resistance and actual driving range require appropriate measurement procedures and cannot be conclusively established from a limited passive diagnostic observation. Cell-voltage balance represents the difference between the available individual cell readings at the time of inspection and should not, by itself, be treated as proof of overall battery condition.');
+  ap('The inspection also documents guided switch-response observations, manual physical checks, available fault information and other diagnostic findings. Missing, stale or inconclusive readings are identified rather than treated as confirmed results. Warranty information is recorded separately according to its available source and verification status, and must not be interpreted as manufacturer confirmation unless independently validated.');
+  ap('Photographic evidence, captured inspection observations, diagnostic records and associated data files are retained as part of the station\u2019s assessment record. Together, these provide a traceable account of the inspection and its findings, supporting subsequent review, comparison and follow-up testing where required.');}
+ footer(2);
+ if(appendix){
+  doc.addPage();subHeader();heading('Diagnostic inspection record',L,138);
+  row('Owner',d.owner_name||'Not recorded',L,175,260,10);row('Technician',d.technician||'Not recorded',306,175,259,10);
+  row('Contact',d.owner_phone||'Not recorded',L,195,260,10);row('VIN / chassis',d.vin||'Not recorded',306,195,259,10);
+  text('Guided CAN observations',L,230,13,true);let y=256;
+  text('CHECK',L,y,8,true,GREY);text('RESULT',220,y,8,true,GREY);text('EVIDENCE / REASON',330,y,8,true,GREY);line(L,y+15,R,.7,LIGHT);y+=25;
+  for(let c of report.checks||[]){text(c.title,L,y,10);text(c.status==='observed'?'Observed':'Not observed',220,y,9,true,c.status==='observed'?BLUE:GREY);para(c.status==='observed'?(report.demo?'Simulated transition':'Confirmed rest state then '+(c.kind==='momentary'?'activation':'change')+(c.source_observed?' on '+c.source_observed:'')):(c.reason||'Not recorded'),330,y,235,8,GREY,2);y+=35}
+  heading('Manual checks',L,595,260,12);heading('Technician notes',306,595,259,12);
+  Object.entries(report.manual||{}).forEach(([k,v],i)=>row(k.replaceAll('_',' '),v.replaceAll('_',' '),L,627+i*19,260,9));
+  para(report.technician_notes&&report.technician_notes.trim()?report.technician_notes:'No notes were recorded for this inspection.',306,627,259,8.5,GREY,9);
+  text('Report integrity checksum (not an issuer signature)',L,741,7.5,false,GREY);fit(report.evidence_sha256||'DEMONSTRATION - NO LIVE EVIDENCE',L,756,R-L,7,false,GREY);footer(3);
+  // Page 4: the battery analysis - charge level, health, measured capacity.
+  // Page 5: fault register, charger behaviour and data quality. Fixed positions,
+  // because the earlier cascading layout overflowed once the health block grew.
+  const C4=report.battery_capacity||{},F4=report.faults||{},G4=report.charger_health||{},Q4=report.quality||{};
+  const CH=report.charge_level||{},HE=report.battery_health||{};
+  const na=v=>(v===null||v===undefined||v==='')?'Not recorded':String(v);
+  const nu=(v,suf,dp)=>(v===null||v===undefined)?'Not recorded':(dp!==undefined?Number(v).toFixed(dp):String(v))+(suf||'');
+
+  doc.addPage();subHeader();heading('Battery analysis',L,138);
+  text('Charge level estimate',L,168,12,true);
+  row('Best estimate',CH.best_estimate_pct!=null?CH.best_estimate_pct+' %':'Not established',L,192,260,9.5);
+  row('Basis',na(CH.best_estimate_basis),306,192,259,9.5);
+  row('Open-circuit estimate',CH.ocv&&CH.ocv.soc_pct!=null?CH.ocv.soc_pct+' % at '+CH.ocv.cell_v+' V/cell':'Not available',L,211,260,9.5);
+  row('BMS-reported',CH.bms&&CH.bms.soc_pct!=null?CH.bms.soc_pct+' %':'Not available',306,211,259,9.5);
+  row('Agreement',CH.agreement?CH.agreement.verdict+' ('+(CH.agreement.difference_pct>0?'+':'')+CH.agreement.difference_pct+' points)':'Not comparable',L,230,260,9.5);
+  row('Cells in series',CH.series&&CH.series.count?String(CH.series.count):'Not determined',306,230,259,9.5);
+  row('Energy remaining at this level',nu(CH.usable_energy_remaining_wh,' Wh'),L,249,260,9.5);
+  row('Samples at rest',CH.ocv?String(CH.ocv.samples_at_rest):'0',306,249,259,9.5);
+  para((CH.limits||'')+' '+((CH.ocv&&CH.ocv.reason)||''),L,270,R-L,7.4,GREY,3);
+
+  text('Battery health assessment',L,316,12,true);
+  // Result and Confidence are short labelled values, set left-aligned like the
+  // indicator table below rather than right-aligned in a narrow column - a long
+  // grade such as "insufficient evidence" had almost no room before "Confidence"
+  // and read as cramped.
+  text('Result',L,340,9,false,GREY);
+  fit(String(HE.grade||'').replaceAll('_',' ')||'Not assessed',100,340,175,9.5,true,BLACK);
+  text('Confidence',306,340,9,false,GREY);
+  fit(na(HE.confidence),384,340,90,9.5,true,BLACK);
+  let hy=362;
+  if(HE.confidence_basis)hy=para('Confidence basis: '+HE.confidence_basis,L,358,R-L,7.2,GREY,2)+10;
+  text('INDICATOR',L,hy,7.6,true,GREY);text('MEASUREMENT / VERDICT',260,hy,7.6,true,GREY);
+  line(L,hy+12,R,.7,LIGHT);hy+=22;
