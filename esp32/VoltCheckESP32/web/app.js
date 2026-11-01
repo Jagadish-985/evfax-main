@@ -3,13 +3,13 @@ import {PHOTO_SLOTS,photoCoverage,fmtTime,fmtDateTime} from './engine.mjs';
 import {downloadCertificate} from './certificate.mjs';
 const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={arrow:'<path d="M4 12h15M13 6l6 6-6 6"/>',check:'<path d="m5 12 4 4L19 6"/>',switch:'<path d="M12 3v9M6.3 5.5a8 8 0 1 0 11.4 0"/>',stand:'<path d="M7 5h7v9l-5 6M14 14l5 6M6 20h14"/>',document:'<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6"/>',listening:'<path d="M4 12h3l3-7 4 14 3-7h3"/>'};
-function icon(name){; // check return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||icons.arrow}</svg>`}
-function arrow(){; // check return icon('arrow')}function checkIcon(){; // check return icon('check')}function switchIcon(){; // check return icon('switch')}function standIcon(){; // check return icon('stand')}function documentIcon(){; // check return icon('document')}function listeningIcon(){; // check return icon('listening')}
+function icon(name){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||icons.arrow}</svg>`}
+function arrow(){return icon('arrow')}function checkIcon(){return icon('check')}function switchIcon(){return icon('switch')}function standIcon(){return icon('stand')}function documentIcon(){return icon('document')}function listeningIcon(){return icon('listening')}
 function openInfo(title,body,drawer=false){let m=$('#modal');m.className=drawer?'drawer':'';$('#modalContent').innerHTML=`<h2>${E(title)}</h2>${body}`;$('#closeModal').onclick=()=>m.close();m.oncancel=()=>m.close();m.showModal()}
 function connectDevice(){openInfo('ESP32 station',`<p class="dialog-copy">Join <b>VoltCheck-CAN</b> and open <b>http://192.168.4.1/</b>. No Python service or Internet connection is needed.</p><p class="dialog-copy">Keep this page visible during capture. Records are saved on this phone/browser, not permanently on the ESP32. Export each completed inspection.</p><p class="dialog-copy">Phone GPS is normally blocked on this HTTP address. The remaining inspection workflow works without GPS.</p><div class="drawer-footer"><button class="text-button" data-action="demo">Try without a vehicle</button><a class="text-button" href="START-HERE.md">Setup guide</a></div>`,true)}
 function profileInfo(){openInfo('Diagnostic profile',`<dl class="profile-info"><div><dt>Vehicle</dt><dd>Ather Rizta · 2.9 kWh</dd></div><div><dt>Source</dt><dd>V6 reference CAN map</dd></div><div><dt>Validation</dt><dd>Vehicle-specific signal validation pending</dd></div><div><dt>Interface</dt><dd>Passive CAN · 500 kbps</dd></div></dl><p class="dialog-copy">Decoded battery, cell, charger, motor, identity, control, motion and reference fault fields are shown as observations. They do not independently establish usable capacity, diagnostic accuracy, physical brake performance or remaining warranty.</p><p class="dialog-copy">The dashboard range is the vehicle-reported display value; no validated range model is attached.</p>`)}
 const vehicleImages={'Rizta':{src:'images/rizta-grey.png',label:'Model reference'},'Rizta S':{src:'images/rizta-s.webp',label:'Model reference'},'Rizta Z':{src:'images/rizta-z.webp',label:'Model reference'},'450S':{src:'images/450s.webp',label:'Model reference'},'450X':{src:'images/450x.webp',label:'Model reference'},'450 Apex':{src:'images/450-apex.webp',label:'Model reference'},'Konarc S':{src:'images/konarc.webp',label:'Konarc family reference'},'Konarc Z':{src:'images/konarc.webp',label:'Konarc family reference'}};
-function vehiclePhoto(model,kind='preview'){let photo=vehicleImages[model];; // check return photo?`<div class="vehicle-photo photo-${kind}"><img src="${photo.src}" alt="Ather ${E(model)}${model.startsWith('Konarc')?' family reference':''}" width="1080" height="600" ${kind==='thumb'?'loading="lazy"':'fetchpriority="high"'} decoding="async"><span class="photo-fallback" aria-hidden="true">${E(model)}</span></div>`:`<div class="model-wordmark">${E(model)}</div>`}
+function vehiclePhoto(model,kind='preview'){let photo=vehicleImages[model];return photo?`<div class="vehicle-photo photo-${kind}"><img src="${photo.src}" alt="Ather ${E(model)}${model.startsWith('Konarc')?' family reference':''}" width="1080" height="600" ${kind==='thumb'?'loading="lazy"':'fetchpriority="high"'} decoding="async"><span class="photo-fallback" aria-hidden="true">${E(model)}</span></div>`:`<div class="model-wordmark">${E(model)}</div>`}
 document.addEventListener('error',e=>{if(e.target.matches?.('.vehicle-photo img')){e.target.closest('.vehicle-photo').classList.add('photo-unavailable');e.target.alt='';}},true);
 const profile={id:'ather-rizta-2.9-reference-v6',manufacturer:'Ather',model:'Rizta',variant:'2.9 kWh'};
 const steps=[['key','key_on','Key switch','Switch the key OFF. Wait for an OFF message.','Turn the key ON. Leave the scooter stationary.',false,true],['stand','side_stand','Side stand','Lower the side stand fully.','Support the stationary scooter securely with both feet, then raise the side stand. Do not touch the throttle.',true,false],['front','front_brake','Front brake switch','Release the front brake lever.','Squeeze and hold the front brake lever.',false,true],['rear','rear_brake','Rear brake switch','Release the rear brake lever.','Squeeze and hold the rear brake lever.',false,true],['left','indicator_left','Left indicator','Switch indicators OFF.','Switch the LEFT indicator ON.',false,true],['right','indicator_right','Right indicator','Switch indicators OFF.','Switch the RIGHT indicator ON.',false,true],['beam','high_beam','High beam switch','Select low beam.','Select and hold high beam.',false,true],['horn','horn','Horn switch','Release the horn button.','Press the horn briefly, holding for about half a second.',false,true]].map(([id,signal,title,prepare,action,from,to,can_id=0x102,mode='fixed'])=>({id,signal,title,prepare,action,from,to,can_id,mode}));
@@ -17,35 +17,35 @@ let catalogue=null;
 let state={view:'workspace',step:0,local:false,demo:false,token:null,status:null,selected:'key',report:null,reportIntegrity:'',draft:{manufacturer:'Ather',model:'Rizta',variant:'2.9 kWh',station:'',technician:'',owner_name:'',owner_phone:'',registration:'',vin:'',route_type:'mixed',carried_load_kg:'',consent:false,warranty_provider:'',warranty_start:'',warranty_months:'',warranty_km:'',warranty_document_ref:''},manual:{tyres:'',brakes:'',lights:'',battery_casing:'',wiring:''},notes:''};
 let demoChecks={},demoCurrent=null,gpsWatch=null,wake=null,polling=false;
 let photos=[],photoUrls={},pendingSlot=null,discovery=null;
-function askReason(){; // check return new Promise(resolve=>{let m=$('#modal');m.className='';$('#modalContent').innerHTML='<h2>Not observed</h2><p>Add a reason for the inspection record.</p><label class="field">Reason<textarea id="skipReason" rows="3" placeholder="For example: no key-OFF traffic was received."></textarea></label><button id="saveSkip" class="primary" style="margin:15px 0">Save observation</button>';let close=()=>{m.close();resolve(null)};$('#closeModal').onclick=close;m.oncancel=close;$('#saveSkip').onclick=()=>{let v=$('#skipReason').value.trim();if(!v){toast('Enter a reason first.');; // check return}m.close();resolve(v)};m.showModal();$('#skipReason').focus()})}
+function askReason(){return new Promise(resolve=>{let m=$('#modal');m.className='';$('#modalContent').innerHTML='<h2>Not observed</h2><p>Add a reason for the inspection record.</p><label class="field">Reason<textarea id="skipReason" rows="3" placeholder="For example: no key-OFF traffic was received."></textarea></label><button id="saveSkip" class="primary" style="margin:15px 0">Save observation</button>';let close=()=>{m.close();resolve(null)};$('#closeModal').onclick=close;m.oncancel=close;$('#saveSkip').onclick=()=>{let v=$('#skipReason').value.trim();if(!v){toast('Enter a reason first.');return}m.close();resolve(v)};m.showModal();$('#skipReason').focus()})}
 function toast(s){clearTimeout(toastTimer);$('#toast').textContent=s;$('#toast').classList.add('visible');toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),5000)}
-async function api(path,data){; // check return stationApi(path,data)}
-function catalogueModels(){; // check return ['Rizta',...(catalogue?.models||[]).map(m=>m.name),'Other model']}
-function catalogueBatteries(model){if(model==='Rizta'); // check return ['2.9 kWh','Other variant'];let rows=(catalogue?.variants||[]).filter(v=>v.model===model),options=[...new Set(rows.flatMap(v=>v.battery_capacity_options_kwh||[]))].sort((a,b)=>a-b).map(v=>v+' kWh');for(let v of rows)if(!v.battery_capacity_options_kwh?.length)options.push('Not published ('+v.idc_range_km+' km IDC)');; // check return [...new Set(options)].length?[...new Set(options)]:['Not published']}
-function selectedCatalogueRows(){; // check return (catalogue?.variants||[]).filter(v=>v.model===state.draft.model&&((v.battery_capacity_options_kwh||[]).some(n=>state.draft.variant===n+' kWh')||(!v.battery_capacity_options_kwh?.length&&state.draft.variant==='Not published ('+v.idc_range_km+' km IDC)')))}
-function catalogueSummary(){let rows=selectedCatalogueRows();if(!rows.length); // check return state.draft.model==='Rizta'?'<p class="hint">Existing generic CAN reference. Choose Rizta S or Z above to browse the manufacturer’s current trim specifications.</p>':'';let v=rows[0];; // check return `<div class="tip"><strong>Manufacturer reference · ${E(catalogue.snapshot_date)}</strong>Variant code: ${E(v.variant_code||'Not published')}<br>Installed-capacity label: ${E(v.battery_capacity_label||'Not published')}<br>IDC: ${E(v.idc_range_km??'Not published')} km · Top speed: ${E(v.top_speed_kmh??'Not published')} km/h<br><a href="${E(v.source_url)}" target="_blank" rel="noopener">Official specification source</a>${v.battery_capacity_mapping_note?'<p class="hint">'+E(v.battery_capacity_mapping_note)+'</p>':''}<p class="hint">Manufacturer figures are reference claims, not inspected-vehicle measurements or ML predictions.</p></div>`}
-function mapped(){; // check return state.draft.manufacturer==='Ather'&&state.draft.model==='Rizta'&&state.draft.variant==='2.9 kWh'}
+async function api(path,data){return stationApi(path,data)}
+function catalogueModels(){return ['Rizta',...(catalogue?.models||[]).map(m=>m.name),'Other model']}
+function catalogueBatteries(model){if(model==='Rizta')return ['2.9 kWh','Other variant'];let rows=(catalogue?.variants||[]).filter(v=>v.model===model),options=[...new Set(rows.flatMap(v=>v.battery_capacity_options_kwh||[]))].sort((a,b)=>a-b).map(v=>v+' kWh');for(let v of rows)if(!v.battery_capacity_options_kwh?.length)options.push('Not published ('+v.idc_range_km+' km IDC)');return [...new Set(options)].length?[...new Set(options)]:['Not published']}
+function selectedCatalogueRows(){return (catalogue?.variants||[]).filter(v=>v.model===state.draft.model&&((v.battery_capacity_options_kwh||[]).some(n=>state.draft.variant===n+' kWh')||(!v.battery_capacity_options_kwh?.length&&state.draft.variant==='Not published ('+v.idc_range_km+' km IDC)')))}
+function catalogueSummary(){let rows=selectedCatalogueRows();if(!rows.length)return state.draft.model==='Rizta'?'<p class="hint">Existing generic CAN reference. Choose Rizta S or Z above to browse the manufacturer’s current trim specifications.</p>':'';let v=rows[0];return `<div class="tip"><strong>Manufacturer reference · ${E(catalogue.snapshot_date)}</strong>Variant code: ${E(v.variant_code||'Not published')}<br>Installed-capacity label: ${E(v.battery_capacity_label||'Not published')}<br>IDC: ${E(v.idc_range_km??'Not published')} km · Top speed: ${E(v.top_speed_kmh??'Not published')} km/h<br><a href="${E(v.source_url)}" target="_blank" rel="noopener">Official specification source</a>${v.battery_capacity_mapping_note?'<p class="hint">'+E(v.battery_capacity_mapping_note)+'</p>':''}<p class="hint">Manufacturer figures are reference claims, not inspected-vehicle measurements or ML predictions.</p></div>`}
+function mapped(){return state.draft.manufacturer==='Ather'&&state.draft.model==='Rizta'&&state.draft.variant==='2.9 kWh'}
 
-function intro(title,desc){let names={'New vehicle inspection':'New inspection','Inspection records':'Inspections','Set up your inspection station':'Station settings','Ather vehicle catalogue':'Vehicle catalogue'};; // check return `<div class="page-title"><h1 tabindex="-1">${E(names[title]||title)}</h1>${state.view==='catalogue'?`<span class="quiet">Updated ${E(catalogue?.snapshot_date||'—')}</span>`:''}</div>`}
-function sidebar(){; // check return ""}
-function stepper(){; // check return `<nav class="workflow" aria-label="Inspection progress" style="--progress:${state.step*25}%">${['Vehicle','Owner','Checks','Review','Report'].map((x,i)=>`<button data-step="${i}" ${i>state.step?'disabled':''} ${i===state.step?'aria-current="step"':''} class="${i===state.step?'active':i<state.step?'done':''}"><span>${String(i+1).padStart(2,'0')}</span>${x}</button>`).join('')}</nav>`}
-function select(key,label,options){; // check return `<label class="field">${label}<select data-field="${key}">${options.map(v=>`<option ${state.draft[key]===v?'selected':''}>${E(v)}</option>`).join('')}</select></label>`}
-function input(key,label,type='text',optional=false){; // check return `<label class="field">${label}${optional?'':'<span class="required" aria-hidden="true"> *</span>'}<input data-field="${key}" type="${type}" value="${E(state.draft[key])}" ${optional?'':'required'} autocomplete="${key==='owner_name'?'name':key==='owner_phone'?'tel':'off'}"></label>`}
-function banner(){; // check return state.demo?'<div class="demo-note">Demo session <span>No vehicle connected</span></div>':''}
+function intro(title,desc){let names={'New vehicle inspection':'New inspection','Inspection records':'Inspections','Set up your inspection station':'Station settings','Ather vehicle catalogue':'Vehicle catalogue'};return `<div class="page-title"><h1 tabindex="-1">${E(names[title]||title)}</h1>${state.view==='catalogue'?`<span class="quiet">Updated ${E(catalogue?.snapshot_date||'—')}</span>`:''}</div>`}
+function sidebar(){return ""}
+function stepper(){return `<nav class="workflow" aria-label="Inspection progress" style="--progress:${state.step*25}%">${['Vehicle','Owner','Checks','Review','Report'].map((x,i)=>`<button data-step="${i}" ${i>state.step?'disabled':''} ${i===state.step?'aria-current="step"':''} class="${i===state.step?'active':i<state.step?'done':''}"><span>${String(i+1).padStart(2,'0')}</span>${x}</button>`).join('')}</nav>`}
+function select(key,label,options){return `<label class="field">${label}<select data-field="${key}">${options.map(v=>`<option ${state.draft[key]===v?'selected':''}>${E(v)}</option>`).join('')}</select></label>`}
+function input(key,label,type='text',optional=false){return `<label class="field">${label}${optional?'':'<span class="required" aria-hidden="true"> *</span>'}<input data-field="${key}" type="${type}" value="${E(state.draft[key])}" ${optional?'':'required'} autocomplete="${key==='owner_name'?'name':key==='owner_phone'?'tel':'off'}"></label>`}
+function banner(){return state.demo?'<div class="demo-note">Demo session <span>No vehicle connected</span></div>':''}
 let lastRoute='',pageTransition=null,detailKey='',busyAction=false,toastTimer;
-function updateConnection(){let notice=document.querySelector('.standalone-notice');if(notice){notice.textContent=state.status?.error?'ESP32 station: '+state.status.error:'ESP32 standalone · Records on this browser · Keep page visible during capture';}let key=state.demo?'demo':state.local?(state.status?.connected?'online':'offline'):'unlinked',el=$('#connection');if(el.dataset.status===key); // check return;el.dataset.status=key;let label={demo:'Demo mode',online:'Bridge connected',offline:'Bridge offline',unlinked:'Connect device'}[key];el.innerHTML=`<span class="status-dot"></span><span class="connection-label">${label}</span>`;el.setAttribute('aria-label',label)}
+function updateConnection(){let notice=document.querySelector('.standalone-notice');if(notice){notice.textContent=state.status?.error?'ESP32 station: '+state.status.error:'ESP32 standalone · Records on this browser · Keep page visible during capture';}let key=state.demo?'demo':state.local?(state.status?.connected?'online':'offline'):'unlinked',el=$('#connection');if(el.dataset.status===key)return;el.dataset.status=key;let label={demo:'Demo mode',online:'Bridge connected',offline:'Bridge offline',unlinked:'Connect device'}[key];el.innerHTML=`<span class="status-dot"></span><span class="connection-label">${label}</span>`;el.setAttribute('aria-label',label)}
 function render(){let route=state.view+':'+state.step,changed=route!==lastRoute;lastRoute=route;let field=document.activeElement?.dataset?.field;let paint=()=>{renderNow();if(field&&!changed)document.querySelector(`[data-field="${field}"]`)?.focus({preventScroll:true});if(changed){$('#app h1')?.focus({preventScroll:true});window.scrollTo({top:0,behavior:'instant'})}};if(changed&&document.startViewTransition&&!matchMedia('(prefers-reduced-motion: reduce)').matches){pageTransition?.skipTransition();pageTransition=document.startViewTransition(paint);pageTransition.finished.catch(()=>{})}else paint()}
 
 function renderNow(){
  updateConnection();
  document.querySelectorAll('.nav').forEach(n=>{let active=n.dataset.view===state.view;n.classList.toggle('active',active);if(active)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current')});
- if(state.view==='catalogue'); // check return renderCatalogue();if(state.view==='setup'); // check return renderSetup();if(state.view==='records'); // check return renderRecords();
+ if(state.view==='catalogue')return renderCatalogue();if(state.view==='setup')return renderSetup();if(state.view==='records')return renderRecords();
  $('#app').innerHTML=intro('New vehicle inspection','Select the vehicle, register the owner and complete the guided checks.')+banner()+stepper()+`<div id="workspace"></div>`;
  if(state.step===0)renderVehicle();if(state.step===1)renderOwner();if(state.step===2)renderChecks();if(state.step===3)renderReview();if(state.step===4)renderReport();
 }
 function renderVehicle(){let d=state.draft,rows=selectedCatalogueRows(),v=rows[0],rizta=d.model.startsWith('Rizta');$('#workspace').innerHTML=`<div class="vehicle-layout"><section class="vehicle-form"><h2>Vehicle details</h2><div class="fields">${select('manufacturer','Manufacturer',['Ather','Other manufacturer'])}${d.manufacturer==='Ather'?select('model','Model',catalogueModels()):input('model','Model')}<div class="span2">${d.manufacturer==='Ather'?select('variant','Battery',catalogueBatteries(d.model)):input('variant','Battery')}</div></div><div class="profile-line"><span class="small-dot ${mapped()?'available':''}"></span><span>${mapped()?'Reference decoder':'No diagnostic profile'}</span><button class="text-button" data-action="profile-info" aria-label="View diagnostic profile details">Details</button></div>${!mapped()?'<p class="inline-note">Live checks are unavailable for this variant.</p>':''}<div class="form-actions"><button class="primary" data-action="vehicle-next" ${mapped()?'':'disabled'}>Continue ${arrow()}</button></div></section><figure class="vehicle-reference">${d.manufacturer==='Ather'?vehiclePhoto(d.model):'<div class="model-wordmark">'+E(d.model)+'</div>'}<figcaption><div><span class="quiet">${E(vehicleImages[d.model]?.label||'Vehicle')}</span><h3>${E(d.manufacturer)} ${E(d.model)}</h3></div><span class="vehicle-battery">${E(d.variant)}</span></figcaption>${v?`<div class="reference-spec"><span>Manufacturer IDC</span><b>${E(v.idc_range_km??'—')} km</b><span>Top speed</span><b>${E(v.top_speed_kmh??'—')} km/h</b></div>`:''}</figure></div>`}
 function renderOwner(){$('#workspace').innerHTML=`<form id="intake" class="intake-form"><section class="form-section"><h2>Owner</h2><div class="fields">${input('owner_name','Full name')}${input('owner_phone','Phone number','tel',true)}</div></section><section class="form-section"><h2>Vehicle</h2><div class="fields">${input('registration','Registration number')}${input('vin','VIN / chassis number','text',true)}<div class="field vin-capture"><span>Read from the plate</span><button type="button" class="secondary" data-action="vin-photo">Photograph VIN plate</button><span class="hint">${cameraAvailable()?(ocrAvailable()?'Line the number up in the frame; it is read automatically, then you confirm it.':'Line the number up in the frame, then type it from the capture.'):(ocrAvailable()?'Reads the number from a photo, then asks you to confirm it.':'Shows the plate large so you can type the number.')}</span></div><input type="file" id="vinInput" accept="image/*" capture="environment" hidden>${input('first_registered','First registered','date',true)}</div></section><section class="form-section"><h2>Manufacturer battery warranty</h2><p class="hint">Copy the terms from the owner's warranty paperwork. These are used to work out remaining cover and are not verified with the manufacturer.</p><div class="fields">${input('warranty_provider','Warranty provider','text',true)}${input('warranty_start','Warranty start date','date',true)}${input('warranty_months','Term (months)','number',true)}${input('warranty_km','Distance limit (km)','number',true)}${input('warranty_document_ref','Document / policy reference','text',true)}</div></section><section class="form-section"><h2>Station</h2><div class="fields">${input('station','Centre / branch')}${input('technician','Technician')}</div></section><details class="optional-section"><summary>Ride details <span>Optional</span></summary><div class="fields">${select('route_type','Route',['city','highway','mixed'])}${input('carried_load_kg','Rider + passenger + luggage (kg)','number',true)}</div></details><label class="consent"><input type="checkbox" data-field="consent" ${state.draft.consent?'checked':''} required><span>Owner consent received for inspection and data recording.</span></label><div class="form-actions"><button type="button" class="text-button" data-action="back">Back</button><button class="primary" ${!state.local&&!state.demo?'disabled':''}>Start inspection ${arrow()}</button></div>${!state.local&&!state.demo?'<button type="button" class="text-button connection-help" data-action="connect">Connect a device to start</button>':''}</form>`;$('#intake').onsubmit=async e=>{e.preventDefault();await act(async()=>{if(state.demo){state.draft.session_id='DEMO-'+Date.now();demoChecks={};state.status={active:state.draft.session_id,signals:{},checks:{},samples:0,phase:'stationary'}}else{let r=await api('/api/intake',{...state.draft,profile_id:profile.id});state.draft.session_id=r.id;await loadPhotos(r.id);await refreshStatus()}state.step=2;render()},e.submitter)}}
-function metric(name,key,unit){; // check return `<div class="live-metric"><span>${name}</span><strong data-metric="${key}">—</strong><small>${unit}</small></div>`}
+function metric(name,key,unit){return `<div class="live-metric"><span>${name}</span><strong data-metric="${key}">—</strong><small>${unit}</small></div>`}
 
 const FAULT_LABELS=['Battery controller not responding','Motor controller not responding','Dashboard not responding','Charger not responding','High-power relay failed to turn on','High-power relay failed to turn off','Charging plug not detected','Tail lamp circuit fault','Horn circuit fault','Charging solenoid circuit fault','Motor fan circuit fault','Key-switched load fault','Indicator fault','Indicator wiring fault','Left indicator open circuit','Right indicator open circuit','Left indicator short circuit','Right indicator short circuit','Left indicator single-flash fault','Right indicator single-flash fault','Solenoid lock fault','Solenoid unlock fault'];
 const v6Groups=[
@@ -56,18 +56,18 @@ const v6Groups=[
  ['Motor and controls', [['motor_current','Motor current','A',1],['motor_temp','Motor temperature','°C',0],['controller_temp','Controller temperature','°C',0],['motor_mcu_temp','Motor MCU temperature','°C',0],['rpm','BMS motor RPM','rpm',0],['motor_controller_rpm','Controller RPM','rpm',0],['throttle_output','Throttle output','',0],['start_switch','Start switch','',0],['kill_switch','Kill switch','',0],['storage_switch','Storage switch','',0],['indicator_center','Center indicator','',0],['seat_lock','Seat lock','',0],['charger_lock1','Charger lock 1','',0],['charger_lock2','Charger lock 2','',0]]],
  ['Identity and motion', [['vin_can','VIN from CAN','',0],['scooter_id','Scooter ID','',0],['battery_id','Battery identifier','',0],['bms_firmware','BMS firmware','',0],['body_firmware','Body firmware','',0],['gateway_firmware','Gateway firmware','',0],['motor_firmware','Motor firmware','',0],['imu_roll','IMU roll','°',2],['imu_pitch','IMU pitch','°',2],['imu_yaw','IMU yaw','°',2],['imu_accel_x','Acceleration X','raw',0],['imu_accel_y','Acceleration Y','raw',0],['imu_accel_z','Acceleration Z','raw',0],['park_assist_a','Park assist A','',0],['park_assist_b','Park assist B','',0]]]
 ];
-function v6Item(key,label,unit='',digits=2){; // check return `<div class="v6-item"><span>${E(label)}</span><b data-v6="${key}">Waiting</b><small data-v6-age="${key}">No frame yet</small></div>`}
-function telemetryPanel(){; // check return `<details class="v6-panel"><summary>Expanded V6 CAN observations</summary><p class="v6-caveat">Reference decoding only. Signal meanings and units require validation on this vehicle; these values are not independent battery-health measurements. VIN and identifiers may be retained in local inspection records and evidence exports.</p><div class="v6-groups">${v6Groups.map(([title,items])=>`<section><h3>${E(title)}</h3><div class="v6-grid">${items.map(([k,l,u,d])=>v6Item(k,l,u,d)).join('')}</div></section>`).join('')}</div><section class="v6-cells"><h3>Fourteen cell channels</h3><div class="scroll"><table><thead><tr><th>Channel</th><th>Voltage</th><th>SoH</th><th>SoC</th></tr></thead><tbody>${Array.from({length:14},(_,i)=>`<tr><td>Cell ${i+1}</td><td><span data-v6="cell${i+1}">Waiting</span></td><td><span data-v6="cell_soh${i+1}">Waiting</span></td><td><span data-v6="cell_soc${i+1}">Waiting</span></td></tr>`).join('')}</tbody></table></div></section><section class="v6-faults"><h3>Mapped fault bits <span data-v6-fault-summary>Awaiting frame</span></h3><div class="v6-grid">${FAULT_LABELS.map((label,i)=>`<div class="v6-item"><span>${E(label)}</span><b data-v6-fault="${i}">Waiting</b></div>`).join('')}</div></section></details>`}
+function v6Item(key,label,unit='',digits=2){return `<div class="v6-item"><span>${E(label)}</span><b data-v6="${key}">Waiting</b><small data-v6-age="${key}">No frame yet</small></div>`}
+function telemetryPanel(){return `<details class="v6-panel"><summary>Expanded V6 CAN observations</summary><p class="v6-caveat">Reference decoding only. Signal meanings and units require validation on this vehicle; these values are not independent battery-health measurements. VIN and identifiers may be retained in local inspection records and evidence exports.</p><div class="v6-groups">${v6Groups.map(([title,items])=>`<section><h3>${E(title)}</h3><div class="v6-grid">${items.map(([k,l,u,d])=>v6Item(k,l,u,d)).join('')}</div></section>`).join('')}</div><section class="v6-cells"><h3>Fourteen cell channels</h3><div class="scroll"><table><thead><tr><th>Channel</th><th>Voltage</th><th>SoH</th><th>SoC</th></tr></thead><tbody>${Array.from({length:14},(_,i)=>`<tr><td>Cell ${i+1}</td><td><span data-v6="cell${i+1}">Waiting</span></td><td><span data-v6="cell_soh${i+1}">Waiting</span></td><td><span data-v6="cell_soc${i+1}">Waiting</span></td></tr>`).join('')}</tbody></table></div></section><section class="v6-faults"><h3>Mapped fault bits <span data-v6-fault-summary>Awaiting frame</span></h3><div class="v6-grid">${FAULT_LABELS.map((label,i)=>`<div class="v6-item"><span>${E(label)}</span><b data-v6-fault="${i}">Waiting</b></div>`).join('')}</div></section></details>`}
 function updateTelemetryPanel(){let signals=state.status?.signals||{};for(let el of document.querySelectorAll('[data-v6]')){let key=el.dataset.v6,s=signals[key],unit='',item=v6Groups.flatMap(x=>x[1]).find(x=>x[0]===key);if(!item){if(key.startsWith('cell_soh'))unit='%';else if(key.startsWith('cell_soc'))unit='%';else if(key.startsWith('cell'))unit='V';}else unit=item[2];el.textContent=s?.fresh?(typeof s.value==='boolean'?(s.value?'On':'Off'):(typeof s.value==='number'?s.value.toFixed(item?.[3]??(key.startsWith('cell')?4:2))+(unit?' '+unit:''):String(s.value||'—'))):s?'Stale · '+s.age_ms+' ms':'Waiting';el.classList.toggle('v6-stale',!!s&&!s.fresh)}for(let el of document.querySelectorAll('[data-v6-age]')){let s=signals[el.dataset.v6Age];el.textContent=s?(s.fresh?'Fresh · '+s.age_ms+' ms':'Stale · '+s.age_ms+' ms'):'No frame yet';el.classList.toggle('v6-stale',!!s&&!s.fresh)}let bits=signals.fault_bits,seen=signals.faults_seen?.fresh&&signals.faults_seen.value;let active=0;for(let el of document.querySelectorAll('[data-v6-fault]')){let i=Number(el.dataset.v6Fault),s=signals['fault_active_'+i];el.textContent=s?.fresh?(s.value?'Active':'Clear'):seen?'No active bit reported':'Waiting';if(s?.fresh&&s.value)active++}let sum=document.querySelector('[data-v6-fault-summary]');if(sum)sum.textContent=seen?(active?`${active} active · reference bits`:'No mapped active bits'):'Awaiting fault frame'}
 
 function renderChecks(){detailKey='';$('#workspace').innerHTML=`<div class="readings-strip" id="metrics">${metric('Battery','soc','%')+metric('Voltage','voltage','V')+metric('Current','current','A')+metric('Temperature','temp1','°C')}</div>${telemetryPanel()}<div class="checks-layout"><section class="check-rail"><div class="rail-heading">Checks <span id="checkProgress"></span></div><div id="checkList">${steps.map((s,i)=>`<button data-check="${s.id}"><span class="check-number">${String(i+1).padStart(2,'0')}</span><span>${E(s.title)}</span><span class="check-status" data-check-status="${s.id}"></span></button>`).join('')}</div><button class="text-button review-link" data-action="review" id="reviewBtn" disabled>Review inspection ${arrow()}</button></section><section id="checkDetail" aria-live="polite"></section></div>`;updateChecks()}
-function signalLabel(signal,value){if(value===null||value===undefined); // check return 'State change';if(signal==='seat_lock'); // check return value?'Boot locked':'Boot released';if(signal==='key_on'); // check return value?'Key on':'Key off';if(signal==='side_stand'); // check return value?'Stand down':'Stand up';if(signal.includes('brake')); // check return value?'Applied':'Released';; // check return value?'On':'Off'}
+function signalLabel(signal,value){if(value===null||value===undefined)return 'State change';if(signal==='seat_lock')return value?'Boot locked':'Boot released';if(signal==='key_on')return value?'Key on':'Key off';if(signal==='side_stand')return value?'Stand down':'Stand up';if(signal.includes('brake'))return value?'Applied':'Released';return value?'On':'Off'}
 
-function updateChecks(){if(!$('#checkDetail')); // check return;updateTelemetryPanel();let checks=state.status?.checks||{},s=steps.find(x=>x.id===state.selected),r=checks[s.id],v=state.status?.signals?.[s.signal],running=r?.status==='running',done=r?.status==='observed',finished=r&&r.status!=='running',complete=steps.every(x=>['observed','not_observed'].includes(checks[x.id]?.status));
+function updateChecks(){if(!$('#checkDetail'))return;updateTelemetryPanel();let checks=state.status?.checks||{},s=steps.find(x=>x.id===state.selected),r=checks[s.id],v=state.status?.signals?.[s.signal],running=r?.status==='running',done=r?.status==='observed',finished=r&&r.status!=='running',complete=steps.every(x=>['observed','not_observed'].includes(checks[x.id]?.status));
  for(let [key,unit] of [['soc','%'],['voltage','V'],['current','A'],['temp1','°C']]){let el=document.querySelector(`[data-metric="${key}"]`),val=state.status?.signals?.[key],str=val?.fresh?Number(val.value).toFixed(key==='current'?2:1):'—';if(el&&el.textContent!==str)el.textContent=str}
  $('#checkProgress').textContent=Object.values(checks).filter(x=>['observed','not_observed'].includes(x.status)).length+'/'+steps.length;
  for(let x of steps){let el=document.querySelector(`[data-check="${x.id}"]`),status=checks[x.id]?.status;el.classList.toggle('selected',x.id===s.id);el.classList.toggle('is-observed',status==='observed');el.classList.toggle('is-incomplete',status==='not_observed');el.setAttribute('aria-pressed',String(x.id===s.id));let target=el.querySelector('.check-status'),str=status==='observed'?'✓':status==='not_observed'?'—':status==='running'?'•':'';if(target.textContent!==str)target.textContent=str}
- let key=[s.id,r?.status,r?.phase,r?.reason,state.demo,state.status?.connected].join('|');if(detailKey!==key){detailKey=key;let infoOpen=$('#signalDetails')?.open;$('#checkDetail').innerHTML=`<div class="test-stage ${done?'test-complete':''}"><div class="test-heading"><span>${String(steps.indexOf(s)+1).padStart(2,'0')} / ${steps.length}</span><h2>${E(s.title)}</h2></div><div class="test-state-icon ${running?'listening':''}">${done?checkIcon():running?listeningIcon():s.id==='stand'||s.id==='; // check return'?standIcon():switchIcon()}</div><h3 class="test-instruction">${done?'Signal received':running?E(r.phase==='prepare'?s.prepare:s.action):finished?'Not observed':'Ready to check'}</h3><p class="test-subtitle">${running?(r.phase==='prepare'?'Waiting for the initial state.':'Initial state recorded. Perform the action above.'):r?.reason?E(r.reason):done?'Both states recorded.':'Keep the vehicle stationary.'}</p><div class="signal-pill"><span class="small-dot"></span><span id="signalValue">Waiting for signal</span></div><div class="test-actions">${!running&&!finished?'<button class="primary" data-action="begin-check">Begin check '+arrow()+'</button>':''}${finished?`<button class="primary" data-action="${steps.indexOf(s)===steps.length-1&&complete?'review':'next-check'}">${steps.indexOf(s)===steps.length-1&&complete?'Review':'Next check'} ${arrow()}</button><button class="text-button" data-action="begin-check">Retry</button>`:''}${state.demo&&running?'<button class="primary" data-action="simulate">Simulate change '+arrow()+'</button>':''}<button class="text-button subtle" data-action="skip">Mark not observed</button></div><details class="signal-details" id="signalDetails" ${infoOpen?'open':''}><summary>Signal details</summary><dl><div><dt>CAN ID</dt><dd>0x102</dd></div><div><dt>Field</dt><dd>${E(s.signal)}</dd></div><div><dt>Age</dt><dd id="signalAge">—</dd></div><div><dt>Expected</dt><dd>${String(s.from)} → ${String(s.to)}</dd></div></dl><p>Two fresh frames over 200 ms per state. Timeout: 60 seconds.</p></details></div>`}
+ let key=[s.id,r?.status,r?.phase,r?.reason,state.demo,state.status?.connected].join('|');if(detailKey!==key){detailKey=key;let infoOpen=$('#signalDetails')?.open;$('#checkDetail').innerHTML=`<div class="test-stage ${done?'test-complete':''}"><div class="test-heading"><span>${String(steps.indexOf(s)+1).padStart(2,'0')} / ${steps.length}</span><h2>${E(s.title)}</h2></div><div class="test-state-icon ${running?'listening':''}">${done?checkIcon():running?listeningIcon():s.id==='stand'||s.id==='return'?standIcon():switchIcon()}</div><h3 class="test-instruction">${done?'Signal received':running?E(r.phase==='prepare'?s.prepare:s.action):finished?'Not observed':'Ready to check'}</h3><p class="test-subtitle">${running?(r.phase==='prepare'?'Waiting for the initial state.':'Initial state recorded. Perform the action above.'):r?.reason?E(r.reason):done?'Both states recorded.':'Keep the vehicle stationary.'}</p><div class="signal-pill"><span class="small-dot"></span><span id="signalValue">Waiting for signal</span></div><div class="test-actions">${!running&&!finished?'<button class="primary" data-action="begin-check">Begin check '+arrow()+'</button>':''}${finished?`<button class="primary" data-action="${steps.indexOf(s)===steps.length-1&&complete?'review':'next-check'}">${steps.indexOf(s)===steps.length-1&&complete?'Review':'Next check'} ${arrow()}</button><button class="text-button" data-action="begin-check">Retry</button>`:''}${state.demo&&running?'<button class="primary" data-action="simulate">Simulate change '+arrow()+'</button>':''}<button class="text-button subtle" data-action="skip">Mark not observed</button></div><details class="signal-details" id="signalDetails" ${infoOpen?'open':''}><summary>Signal details</summary><dl><div><dt>CAN ID</dt><dd>0x102</dd></div><div><dt>Field</dt><dd>${E(s.signal)}</dd></div><div><dt>Age</dt><dd id="signalAge">—</dd></div><div><dt>Expected</dt><dd>${String(s.from)} → ${String(s.to)}</dd></div></dl><p>Two fresh frames over 200 ms per state. Timeout: 60 seconds.</p></details></div>`}
  $('#signalValue').textContent=v?.fresh?signalLabel(s.signal,v.value):'Waiting for signal';$('#signalValue').parentElement.classList.toggle('has-signal',!!v?.fresh);$('#signalAge').textContent=v?v.age_ms+' ms':'Not received';$('#reviewBtn').disabled=!complete;
 }
 // Photographs are downscaled in the browser so a full inspection stays inside the
@@ -82,26 +82,26 @@ async function downscalePhoto(file,max=1600,quality=0.82){
  c.getContext('2d').drawImage(src,0,0,cw,chh);src.close?.();
  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',quality));
  if(!blob)throw Error('Could not encode the photograph');
- ; // check return {bytes:new Uint8Array(await blob.arrayBuffer()),width:cw,height:chh};
+ return {bytes:new Uint8Array(await blob.arrayBuffer()),width:cw,height:chh};
 }
-function photoDataUrl(p){const u=p.data instanceof Uint8Array?p.data:new Uint8Array(p.data||[]);let b='';for(let i=0;i<u.length;i+=8192)b+=String.fromCharCode(...u.subarray(i,i+8192));; // check return 'data:'+(p.mime||'image/jpeg')+';base64,'+btoa(b);}
-function photosForPdf(){; // check return photos.filter(p=>p.data).map(p=>({slot:p.slot,sha256:p.sha256,captured_ms:p.captured_ms,title:(PHOTO_SLOTS.find(x=>x.id===p.slot)||{}).title||p.slot,dataUrl:photoDataUrl(p)}));}
+function photoDataUrl(p){const u=p.data instanceof Uint8Array?p.data:new Uint8Array(p.data||[]);let b='';for(let i=0;i<u.length;i+=8192)b+=String.fromCharCode(...u.subarray(i,i+8192));return 'data:'+(p.mime||'image/jpeg')+';base64,'+btoa(b);}
+function photosForPdf(){return photos.filter(p=>p.data).map(p=>({slot:p.slot,sha256:p.sha256,captured_ms:p.captured_ms,title:(PHOTO_SLOTS.find(x=>x.id===p.slot)||{}).title||p.slot,dataUrl:photoDataUrl(p)}));}
 function revokePhotoUrls(){for(const u of Object.values(photoUrls))URL.revokeObjectURL(u);photoUrls={};}
 async function loadPhotos(id){
  revokePhotoUrls();photos=[];
- if(!id||state.demo); // check return;
+ if(!id||state.demo)return;
  const r=await api('/api/photos/'+encodeURIComponent(id));photos=r.photos||[];
  for(const p of photos)if(p.data)photoUrls[p.slot]=URL.createObjectURL(new Blob([p.data],{type:p.mime||'image/jpeg'}));
 }
 function photoSection(){
  const cov=photoCoverage(photos),byslot=Object.fromEntries(photos.map(p=>[p.slot,p]));
- ; // check return `<section class="review-section"><div class="section-heading"><h2>Vehicle photographs</h2><span class="quiet">${cov.captured} captured</span></div><p class="hint">Optional. Capture the VIN plate, each side and the odometer so the record shows the vehicle's condition. Images are downscaled and stored with this inspection.</p><div class="photo-grid">${PHOTO_SLOTS.map(sl=>{const p=byslot[sl.id],url=photoUrls[sl.id];; // check return `<figure class="photo-slot${p?' has-photo':''}"><button type="button" class="photo-capture" data-photo="${sl.id}" aria-label="${p?'Replace':'Capture'} ${E(sl.title)}">${url?`<img src="${url}" alt="${E(sl.title)}">`:`<span class="photo-placeholder">${icon('document')}</span>`}</button><figcaption><b>${E(sl.title)}${sl.key?'':' <span class="quiet">optional</span>'}</b><span class="hint">${p?E(fmtTime(p.captured_ms))+' · '+Math.round(p.bytes/1024)+' kB':E(sl.hint)}</span>${p?`<button type="button" class="text-button" data-photo-remove="${p.key}">Remove</button>`:''}</figcaption></figure>`}).join('')}</div>${cov.key_missing.length?`<p class="hint">Not captured: ${cov.key_missing.map(id=>E(PHOTO_SLOTS.find(x=>x.id===id).title)).join(', ')}. The report records which views are missing.</p>`:''}<input type="file" id="photoInput" accept="image/*" capture="environment" hidden></section>`;
+ return `<section class="review-section"><div class="section-heading"><h2>Vehicle photographs</h2><span class="quiet">${cov.captured} captured</span></div><p class="hint">Optional. Capture the VIN plate, each side and the odometer so the record shows the vehicle's condition. Images are downscaled and stored with this inspection.</p><div class="photo-grid">${PHOTO_SLOTS.map(sl=>{const p=byslot[sl.id],url=photoUrls[sl.id];return `<figure class="photo-slot${p?' has-photo':''}"><button type="button" class="photo-capture" data-photo="${sl.id}" aria-label="${p?'Replace':'Capture'} ${E(sl.title)}">${url?`<img src="${url}" alt="${E(sl.title)}">`:`<span class="photo-placeholder">${icon('document')}</span>`}</button><figcaption><b>${E(sl.title)}${sl.key?'':' <span class="quiet">optional</span>'}</b><span class="hint">${p?E(fmtTime(p.captured_ms))+' · '+Math.round(p.bytes/1024)+' kB':E(sl.hint)}</span>${p?`<button type="button" class="text-button" data-photo-remove="${p.key}">Remove</button>`:''}</figcaption></figure>`}).join('')}</div>${cov.key_missing.length?`<p class="hint">Not captured: ${cov.key_missing.map(id=>E(PHOTO_SLOTS.find(x=>x.id===id).title)).join(', ')}. The report records which views are missing.</p>`:''}<input type="file" id="photoInput" accept="image/*" capture="environment" hidden></section>`;
 }
 async function uploadPhotoBytes(slot,bytes){
- ; // check return api('/api/photo',{slot,bytes,mime:'image/jpeg',captured_ms:Date.now()});
+ return api('/api/photo',{slot,bytes,mime:'image/jpeg',captured_ms:Date.now()});
 }
 async function capturePhoto(file){
- if(!pendingSlot); // check return;
+ if(!pendingSlot)return;
  if(!file.type.startsWith('image/'))throw Error('Choose an image file');
  const slot=pendingSlot;pendingSlot=null;
  toast('Processing photograph...');
@@ -120,7 +120,7 @@ function chargerPanel(){
  const t=state.status?.charger_test;
  const running=!!(t&&t.started_ms&&!t.stopped_ms);
  const done=!!(t&&t.stopped_ms);
- ; // check return `<details class="road-section" ${running?'open':''}><summary>Charger health test <span>Optional</span></summary>
+ return `<details class="road-section" ${running?'open':''}><summary>Charger health test <span>Optional</span></summary>
  <div class="road-content">
   <p class="hint">Connect the vehicle charger and run this while the inspection is recording. The station watches the charger handshake (0x190, 0x420-0x422, 0x460) and the output voltage, current and power. Skipping it reports <b>Not tested</b> and does not affect the battery result.</p>
   <div id="chargerStatus">${running?'<b>Recording charger activity.</b> Leave the charger connected, then stop the test.'
@@ -137,7 +137,7 @@ function chargerPanel(){
 // The recogniser is optional. When no OCR engine is bundled the same workflow runs
 // with the plate shown large for transcription; nothing is ever auto-saved.
 const ocrAvailable=()=>typeof globalThis.Tesseract!=='undefined';
-function cleanVin(t){; // check return String(t||'').toUpperCase().replace(/[^A-Z0-9]/g,'')
+function cleanVin(t){return String(t||'').toUpperCase().replace(/[^A-Z0-9]/g,'')
  .replace(/[IOQ]/g,c=>({I:'1',O:'0',Q:'0'}[c])).slice(0,17);}
 // --- Guided VIN plate capture ------------------------------------------------
 // A live preview with an alignment frame. The number is read from the framed
@@ -154,20 +154,20 @@ function cropFrame(video,g){
  const c=document.createElement('canvas');
  c.width=Math.round(vw*g.w);c.height=Math.round(vh*g.h);
  c.getContext('2d').drawImage(video,Math.round(vw*g.x),Math.round(vh*g.y),c.width,c.height,0,0,c.width,c.height);
- ; // check return c;
+ return c;
 }
 function fullFrame(video){
  const c=document.createElement('canvas');
  const k=Math.min(1,2000/Math.max(video.videoWidth,video.videoHeight));
  c.width=Math.round(video.videoWidth*k);c.height=Math.round(video.videoHeight*k);
  c.getContext('2d').drawImage(video,0,0,c.width,c.height);
- ; // check return c;
+ return c;
 }
 const canvasBytes=(c,q=0.92)=>new Promise(r=>c.toBlob(async b=>r(new Uint8Array(await b.arrayBuffer())),'image/jpeg',q));
 
 // Opens the camera and resolves with the full frame and the framed crop.
 function vinCameraDialog(){
- ; // check return new Promise(async resolve=>{
+ return new Promise(async resolve=>{
   const m=$('#modal');m.className='';
   $('#modalContent').innerHTML=`<h2>Photograph the VIN plate</h2>
    <div class="vin-camera"><video id="vinVideo" playsinline muted autoplay></video>
@@ -199,10 +199,10 @@ function vinCameraDialog(){
    }
   }catch(e){
    $('#vinCamErr').textContent='The camera could not be opened: '+e.message+' Use a saved photo instead.';
-   ; // check return;
+   return;
   }
   $('#vinShoot').onclick=async()=>{
-   if(!video.videoWidth){$('#vinCamErr').textContent='The camera is still starting; try again in a moment.';; // check return}
+   if(!video.videoWidth){$('#vinCamErr').textContent='The camera is still starting; try again in a moment.';return}
    const crop=cropFrame(video,GUIDE),full=fullFrame(video);
    close({cropBytes:await canvasBytes(crop,0.95),fullBytes:await canvasBytes(full,0.9)});
   };
@@ -228,12 +228,131 @@ function prepPlate(bmp,deg,invert){
  const rng=Math.max(1,mx-mn);
  for(let i=0;i<p.length;i+=4){const y=((p[i]-mn)/rng)*255;p[i]=p[i+1]=p[i+2]=invert?255-y:y;}
  g.putImageData(d,0,0);
- ; // check return c.toDataURL('image/png');
+ return c.toDataURL('image/png');
 }
 function scoreVin(t){
  const v=cleanVin(t);
- if(v.length<11); // check return null;
+ if(v.length<11)return null;
  // a VIN is 17 characters; prefer that, then the longest plausible run
- ; // check return {value:v,score:(v.length===17?100:0)+Math.min(v.length,17)};
+ return {value:v,score:(v.length===17?100:0)+Math.min(v.length,17)};
 }
 async function readVinPlate(bytes,framed=false){
+ if(!ocrAvailable())return {text:'',engine:null,confidence:0,
+  note:'No OCR engine is installed in this build.'};
+ const bmp=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}));
+ const base=globalThis.__ocrBase||'vendor/ocr/';
+ let best=null,bestConf=0;
+ try{
+  for(const deg of (framed?[0,180]:[0,90,270,180])){
+   for(const inv of [false,true]){
+    const r=await globalThis.Tesseract.recognize(prepPlate(bmp,deg,inv),'eng',{
+     workerPath:base+'worker.min.js',corePath:base+'tesseract-core-simd.wasm.js',langPath:base,
+     tessedit_char_whitelist:'ABCDEFGHJKLMNPRSTUVWXYZ0123456789',tessedit_pageseg_mode:'6'});
+    const conf=Number(r?.data?.confidence)||0;
+    for(const w of String(r?.data?.text||'').split(/\s+/)){
+     const c=scoreVin(w);
+     if(c&&(!best||c.score>best.score||(c.score===best.score&&conf>bestConf))){best=c;bestConf=conf;}
+    }
+    if(best&&best.value.length===17&&conf>=70)break;
+   }
+   if(best&&best.value.length===17&&bestConf>=70)break;
+  }
+ }catch(e){return {text:'',engine:'tesseract',confidence:0,note:'OCR failed: '+e.message};}
+ finally{bmp.close?.();}
+ return {text:best?best.value:'',engine:'tesseract',confidence:Math.round(bestConf),
+  note:best?(bestConf<60?'Low confidence; check every character.':'')
+           :'No plausible number was found in the photograph.'};
+}
+function vinReviewDialog(suggestion,imgUrl,info){
+ return new Promise(resolve=>{
+  const m=$('#modal');m.className='';
+  $('#modalContent').innerHTML=`<h2>Chassis / VIN from the plate</h2>
+   <div class="vin-review">${imgUrl?`<img src="${imgUrl}" alt="VIN plate photograph">`:''}</div>
+   <p class="dialog-copy">${info?E(info):'Check the characters against the photograph before saving. Nothing is saved until you confirm.'}</p>
+   <label class="field">Chassis / VIN number
+    <input id="vinValue" type="text" value="${E(suggestion||'')}" autocapitalize="characters" spellcheck="false" placeholder="Type the number shown on the plate"></label>
+   <p class="hint" id="vinHint"></p>
+   <div class="row"><button class="text-button" id="vinRetake">Retake photo</button>
+    <button class="primary" id="vinSave">Confirm and save</button></div>`;
+  const close=v=>{m.close();resolve(v)};
+  $('#closeModal').onclick=()=>close(null);m.oncancel=()=>close(null);
+  $('#vinRetake').onclick=()=>close({retake:true});
+  $('#vinSave').onclick=()=>{
+   const v=cleanVin($('#vinValue').value);
+   if(v.length<6){$('#vinHint').textContent='Enter at least 6 characters, or cancel.';return}
+   close({value:v});
+  };
+  m.showModal();$('#vinValue').focus();
+ });
+}
+// Entry point for the VIN plate. Guided capture when the camera is reachable,
+// otherwise the file picker, which on a phone still opens the camera app.
+async function startVinCapture(){
+ if(!cameraAvailable()){$('#vinInput')?.click();return}
+ const shot=await vinCameraDialog();
+ if(!shot)return;
+ if(shot.upload){$('#vinInput')?.click();return}
+ await handleVinImage(shot.fullBytes,shot.cropBytes);
+}
+async function handleVinImage(fullBytes,cropBytes){
+ const framed=!!cropBytes;
+ toast(ocrAvailable()?'Reading the plate...':'Preparing the photograph...');
+ const read=await readVinPlate(cropBytes||fullBytes,framed);
+ const url=URL.createObjectURL(new Blob([cropBytes||fullBytes],{type:'image/jpeg'}));
+ try{
+  const info=read.engine
+   ?(read.text
+     ?`Read automatically at ${read.confidence}% confidence. ${read.note} Check every character against the photograph.`
+     :`The reader could not make out a number. ${read.note} Type it from the photograph.`
+       +(framed?' If the number was small in the box, move closer and capture again.'
+               :' A readable shot fills the frame with the number, holds it horizontal and square on, and uses the torch.'))
+   :'Automatic reading is not installed in this build. Type the number from the photograph.';
+  const out=await vinReviewDialog(read.text,url,info);
+  if(!out)return;
+  if(out.retake){await startVinCapture();return}
+  const el=document.querySelector('[data-field="vin"]');
+  if(el){el.value=out.value;el.dispatchEvent(new Event('input',{bubbles:true}));}
+  state.draft.vin=out.value;
+  if(state.local&&!state.demo&&state.draft.session_id){
+   const existing=photos.find(p=>p.slot==='vin_plate');
+   if(existing)await api('/api/photo/delete',{key:existing.key});
+   const bytes=fullBytes;
+   await uploadPhotoBytes('vin_plate',bytes);
+   await loadPhotos(state.draft.session_id);
+  }
+  render();toast('Chassis number saved: '+out.value);
+ }finally{URL.revokeObjectURL(url);}
+}
+async function captureVinPlate(file){
+ if(!file.type.startsWith('image/'))throw Error('Choose an image file');
+ toast('Processing the plate photograph...');
+ const {bytes}=await downscalePhoto(file,2000,0.9);
+ await handleVinImage(bytes,null);
+}
+
+function renderReview(){let checks=state.status?.checks||{};$('#workspace').innerHTML=`<div class="review-layout"><section class="review-section"><div class="section-heading"><h2>Signal checks</h2><span class="quiet">${Object.values(checks).filter(c=>c.status==='observed').length} of ${steps.length} observed</span></div><div class="review-checks">${steps.map(s=>{let r=checks[s.id];return `<div><span>${E(s.title)}</span><span class="result ${r?.status==='observed'?'observed':'incomplete'}">${r?.status==='observed'?'Observed':'Not observed'}</span></div>`}).join('')}</div></section><section class="review-section"><h2>Manual inspection</h2><div class="manual-checks">${[['tyres','Tyres'],['brakes','Brakes'],['lights','Lights & indicators'],['battery_casing','Battery casing'],['wiring','Wiring & connector']].map(([k,label])=>`<label>${label}<select data-manual="${k}" aria-label="${label}"><option value="">Select result</option>${[['acceptable','Acceptable'],['attention','Needs attention'],['not_inspected','Not checked']].map(([v,l])=>`<option value="${v}" ${state.manual[k]===v?'selected':''}>${l}</option>`).join('')}</select></label>`).join('')}</div><label class="field notes-field">Notes<textarea id="techNotes" rows="3" placeholder="Add findings, if any.">${E(state.notes)}</textarea></label></section>${photoSection()}${chargerPanel()}<details class="road-section"><summary>Road recording <span>Optional</span></summary><div class="road-content"><div id="roadStatus"></div><div class="row"><button class="secondary" data-action="gps">Phone GPS</button><button class="primary" id="roadToggle" data-action="road">Start recording</button></div><p id="gpsStatus" class="hint">GPS off</p><p class="hint">Start and stop while parked. Keep this page visible for GPS.</p></div></details><div class="form-actions"><button class="text-button" data-action="back">Back</button><button class="primary" data-action="finalize">Finalize inspection ${arrow()}</button></div></div>`;updateRoad()}
+function updateRoad(){if(!$('#roadStatus'))return;let road=state.status?.phase==='road';$('#roadStatus').innerHTML=`<div class="recording-status ${road?'active':''}"><span class="small-dot"></span>${road?'Recording road data':'Not recording'}<span class="quiet">${state.status?.samples||0} session samples</span></div>`;let b=$('#roadToggle');b.dataset.action=road?'stationary':'road';b.textContent=road?'Stop recording':'Start recording'}
+
+// Report sections added for warranty, measured capacity, manufacturer faults,
+// charger behaviour and photographs. Every one states what it does not establish.
+const nn=v=>v===null||v===undefined||v===''?null:v;
+function rows(pairs){return pairs.map(([k,v])=>`<div class="summary-row"><span>${k}</span><b>${v===null||v===undefined||v===''?'Not recorded':E(String(v))}</b></div>`).join('')}
+function certExtras(report){
+ const w=report.battery_warranty,c=report.battery_capacity,f=report.faults,ch=report.charger_health,ph=report.photos||[],cov=report.photo_coverage;
+ const cl=report.charge_level,he=report.battery_health;
+ let out='';
+ if(cl)out+=`<div class="cert-section"><h2>Charge level estimate</h2><div class="fields">${rows([
+  ['Best estimate',cl.best_estimate_pct!=null?cl.best_estimate_pct+' %':null],
+  ['Basis',nn(cl.best_estimate_basis)],
+  ['Open-circuit estimate',cl.ocv&&cl.ocv.soc_pct!=null?cl.ocv.soc_pct+' % at '+cl.ocv.cell_v+' V/cell':null],
+  ['BMS-reported',cl.bms&&cl.bms.soc_pct!=null?cl.bms.soc_pct+' %':null],
+  ['Agreement',cl.agreement?cl.agreement.verdict+' ('+(cl.agreement.difference_pct>0?'+':'')+cl.agreement.difference_pct+' points)':null],
+  ['Cells in series',cl.series&&cl.series.count?String(cl.series.count):null],
+  ['Energy remaining at this level',cl.usable_energy_remaining_wh!=null?cl.usable_energy_remaining_wh+' Wh':null]])}</div>
+  <p class="hint">${E(cl.limits||'')} ${E((cl.ocv&&cl.ocv.reason)||'')}</p></div>`;
+ if(he)out+=`<div class="cert-section"><h2>Battery health assessment</h2><div class="fields">${rows([
+  ['Result',String(he.grade||'').replaceAll('_',' ')],['Confidence',nn(he.confidence)]])}</div>
+  <p class="hint">${E(he.confidence_basis||'')}</p>
+  <table>${(he.indicators||[]).map(ind=>`<tr><td>${E(ind.label)}</td><td>${ind.value?E(ind.value)+' - '+E(ind.verdict):E(ind.verdict)}</td></tr>`).join('')}</table>
+  <p class="hint">${E(he.summary||'')}</p>
+  ${(he.to_raise_confidence||[]).length?`<p class="hint">To raise confidence: ${E(he.to_raise_confidence.join('; '))}.</p>`:''}
