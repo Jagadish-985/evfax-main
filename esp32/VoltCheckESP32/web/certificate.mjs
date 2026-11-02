@@ -198,3 +198,61 @@ export function buildCertificate(report,{jsPDF,qr,fonts,photos=[]},{appendix=tru
   if(HE.confidence_basis)hy=para('Confidence basis: '+HE.confidence_basis,L,358,R-L,7.2,GREY,2)+10;
   text('INDICATOR',L,hy,7.6,true,GREY);text('MEASUREMENT / VERDICT',260,hy,7.6,true,GREY);
   line(L,hy+12,R,.7,LIGHT);hy+=22;
+  for(const ind of (HE.indicators||[]).slice(0,5)){
+   text(ind.label,L,hy,8.4,false,BLACK);
+   fit(ind.value?ind.value+' - '+ind.verdict:ind.verdict,260,hy,R-260,8.4,false,GREY);
+   hy+=15.5;}
+  hy+=8;
+  hy=para(HE.summary||'',L,hy,R-L,7.6,GREY,3)+8;
+  if((HE.to_raise_confidence||[]).length)hy=para('To raise confidence: '+HE.to_raise_confidence.join('; ')+'.',L,hy,R-L,7.6,GREY,3)+8;
+  hy=para(HE.limits||'',L,hy,R-L,7.2,GREY,3)+20;
+
+  // The rest of the page follows wherever the health block actually ended,
+  // instead of a fixed y that left a large empty gap or risked overlap.
+  text('Usable capacity measurement',L,hy,12,true);hy+=24;
+  row('Result',C4.status==='measured'?'Measured this inspection':'Insufficient measurement data',L,hy,260,9.5);
+  row('Usable capacity',nu(C4.usable_capacity_kwh,' kWh',3),306,hy,259,9.5);hy+=19;
+  row('Usable charge',nu(C4.usable_capacity_ah,' Ah',2),L,hy,260,9.5);
+  row('Against nameplate',nu(C4.capacity_soh_pct,' %'),306,hy,259,9.5);hy+=19;
+  row('State of charge span',C4.delta_soc_pct===null||C4.delta_soc_pct===undefined?'Not recorded':C4.soc_start+' to '+C4.soc_end+' % ('+C4.delta_soc_pct+' %)',L,hy,260,9.5);
+  row('Energy moved',nu(C4.energy_throughput_wh,' Wh',1),306,hy,259,9.5);hy+=22;
+  para((C4.reason||'')+' '+(C4.limits||''),L,hy,R-L,7.4,GREY,6);
+  footer(4);
+
+  doc.addPage();subHeader();heading('Diagnostic detail',L,138);
+  text('Manufacturer fault codes',L,168,12,true);
+  row('Fault frame 0x104',F4.frame_received?'Received':'Not received',L,192,260,9.5);
+  row('Active faults',F4.frame_received?String(F4.active_count||0):'Unknown',306,192,259,9.5);
+  let fy=218;
+  if(F4.active&&F4.active.length){for(const x of F4.active.slice(0,10)){
+    text('bit '+x.bit,L,fy,8.4,false,GREY);fit(x.label,L+48,fy,R-L-48,8.4,false,BLACK);fy+=14;}
+   if(F4.active.length>10){text('and '+(F4.active.length-10)+' more; see report.json',L,fy,8,false,GREY);fy+=14;}}
+  else{para(F4.frame_received?'No fault bits were set at any point during this inspection.':(F4.note||'Fault state could not be read.'),L,fy,R-L,8.4,GREY,2);fy+=22;}
+  para(na(F4.labels_source)+' A clear fault register is not a mechanical or safety clearance.',L,fy+6,R-L,7.4,GREY,2);
+
+  text('Charger health',L,470,12,true);
+  row('Result',G4.outcome_label||'Not tested',L,494,260,9.5);
+  row('Handshake frames',G4.handshake_observed?'Received':'Not received',306,494,259,9.5);
+  row('Peak output power',nu(G4.peak_output_power_w,' W',0),L,513,260,9.5);
+  row('Peak output current',nu(G4.peak_output_current_a,' A',2),306,513,259,9.5);
+  para((G4.notes||[]).join(' '),L,535,R-L,7.4,GREY,4);
+
+  text('Data quality',L,600,12,true);
+  row('Overall result',String(report.status||'').replaceAll('_',' '),L,624,260,9.5);
+  row('Recorder interruptions',na(Q4.recorder_interruptions),306,624,259,9.5);
+  row('Missing or stale essentials',(Q4.missing_or_stale_essential_signals||[]).join(', ')||'None',L,643,260,9.5);
+  row('Transport gaps',na(Q4.transport_gaps),306,643,259,9.5);
+  text('Report integrity checksum (not an issuer signature)',L,741,7.5,false,GREY);
+  fit(report.evidence_sha256||'DEMONSTRATION - NO LIVE EVIDENCE',L,756,R-L,7,false,GREY);
+  footer(5);
+  // Detailed parameters: every decoded V6 field the standard report does not
+  // already surface, for a reader who wants the full bus dump rather than the
+  // curated summary. Source: the V6 CAN map (ATHER-OBD-READER, SAM0-0/github).
+  let detailPage=6;
+  if(detailed&&detailedFields.length){
+   for(let p0=0;p0<detailedFields.length;p0+=DETAIL_ROWS_PER_PAGE){
+    doc.addPage();subHeader();heading('Detailed parameters',L,138);
+    if(p0===0)para('Every additional V6-decoded field that was fresh at the end of this inspection and is not already shown earlier in this report. Values are as decoded; none are independently verified.',L,160,R-L,7.6,GREY,2);
+    let dy=p0===0?188:160;
+    for(const k of detailedFields.slice(p0,p0+DETAIL_ROWS_PER_PAGE)){
+     const v=s0[k];let val=v.value;if(typeof val==='number')val=Number.isInteger(val)?val:Math.round(val*1000)/1000;
