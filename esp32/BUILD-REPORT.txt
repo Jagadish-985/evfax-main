@@ -37,3 +37,21 @@ Automated tests: 39 passed, 0 failed (10 Python, 29 JavaScript).
 - Canonical hash input, CSV escaping, portable evidence ZIP and CRC.
 - Recorder checkpoint restoration, interrupted checks and missing-data reports.
 
+Browser test: the standalone web modules served by a local synthetic CAN fixture that mirrors
+the firmware's gzip, MIME types and /frames JSON shape. Verified owner and warranty intake,
+decoded battery values, all nine guided checks including the boot lock on 0x103, three
+photographs captured through the real file input and downscaled from 2400x1800 to 16-19 kB,
+a measured capacity from a 6.30 % SoC decline over 192.7 s, two active fault bits, charger
+health with handshake from a charging fixture, finalization, a 5-page PDF, the evidence ZIP
+with photos/ entries, record persistence across reload, and the signal mapping check
+correctly identifying 0x102 byte 2 bit 0 as the left indicator. Zero console errors.
+Synthetic data is not a vehicle test.
+
+Not tested on physical hardware: bus wiring/passivity, sustained frame reception under real
+traffic, phone/browser background recording, power stability, real GPS, real charger
+behaviour, and whether the V6 switch bit positions match any particular vehicle. City,
+highway and mixed range predictions remain unassessed because no validated model is provided.
+
+Operating boundary: one Wi-Fi client, one recording tab, browser-visible capture, 64 MB per
+inspection evidence cap (photographs count against it). Browser IndexedDB stores records and
+photographs; the ESP32 only buffers recent raw frames in RAM.
