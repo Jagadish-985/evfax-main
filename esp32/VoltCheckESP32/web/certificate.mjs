@@ -256,3 +256,31 @@ export function buildCertificate(report,{jsPDF,qr,fonts,photos=[]},{appendix=tru
     let dy=p0===0?188:160;
     for(const k of detailedFields.slice(p0,p0+DETAIL_ROWS_PER_PAGE)){
      const v=s0[k];let val=v.value;if(typeof val==='number')val=Number.isInteger(val)?val:Math.round(val*1000)/1000;
+     text(fieldLabel(k),L,dy,8.4,false,GREY);fit(String(val),330,dy,R-330,8.4,true,BLACK,'right');dy+=16;
+    }
+    footer(detailPage++);
+   }
+  }
+  // Pages after that: operator photographs, four to a page.
+  if(photos&&photos.length){
+   const cols=2,cw=(R-L-18)/cols,chh=cw*0.75;let idx=0,page=detailPage;
+   while(idx<photos.length){
+    doc.addPage();subHeader();heading('Vehicle photographs',L,138);
+    for(let i=0;i<4&&idx<photos.length;i++,idx++){
+     const ph=photos[idx],cx=L+(i%cols)*(cw+18),cy=175+Math.floor(i/cols)*(chh+58);
+     try{doc.addImage(ph.dataUrl,'JPEG',cx,cy,cw,chh);}
+     catch(e){doc.setDrawColor(LIGHT);doc.setLineWidth(1);doc.rect(cx,cy,cw,chh);text('Image unavailable',cx+8,cy+chh/2,8,false,GREY);}
+     fit(ph.title||ph.slot||'Photograph',cx,cy+chh+6,cw,10,true);
+     text(ph.captured_ms?fmtDateTime(ph.captured_ms):'Time not recorded',cx,cy+chh+20,7.5,false,GREY);
+     fit('SHA-256 '+String(ph.sha256||'').slice(0,32),cx,cy+chh+31,cw,7,false,GREY);
+    }
+    para('Operator-captured photographs, downscaled in this browser. Their hashes are covered by the report checksum. Images record appearance at the time of inspection and do not authenticate the vehicle or its history.',L,742,R-L,7.5,GREY,2);
+    footer(page++);
+   }
+  }
+ }
+ doc.setProperties({title:'Battery Health Check - '+report.session_id,subject:'Passive inspection record; reference decoding',author:d.station||'VoltCheck Station',creator:'VoltCheck Station 1.0'});return doc;
+}
+let fontsPromise;
+async function browserFonts(){if(!fontsPromise)fontsPromise=Promise.all(['Regular','Bold'].map(async name=>{let r=await fetch('fonts/Montserrat-'+name+'.ttf');if(!r.ok)throw Error('Bundled certificate font unavailable');let b=new Uint8Array(await r.arrayBuffer()),str='';for(let i=0;i<b.length;i+=8192)str+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(str)})).then(([regular,bold])=>({regular,bold}));return fontsPromise}
+export async function downloadCertificate(report,photos=[],detailed=false){let doc=buildCertificate(report,{jsPDF:window.jspdf.jsPDF,qr:window.qrcode,fonts:await browserFonts(),photos},{detailed});doc.save(report.session_id+(detailed?'-detailed':'')+'-certificate.pdf')}
