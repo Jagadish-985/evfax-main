@@ -48,3 +48,51 @@ Duty cycle per guided-check window. Every candidate is silent in every window bu
 
 The V6 positions are correct. The `0x103` positions carry the same events at roughly twice
 the duty, so they capture more of the blink and are better evidence at a 1 Hz sample rate.
+Both are retained: a check accepts whichever source fires and the report names it.
+
+## Boot lock: no observable signal
+
+V6 maps `seat_lock` to `0x103` byte 1 bit 1. In this capture **`0x103` byte 1 only ever
+holds 34 or 98, and bit 1 is set in both** — the V6 seat-lock bit is a constant and can
+never indicate a transition. The bit that does move in that byte is bit 6, and it pulses at
+129.9 s and 136.2 s, inside the **horn** window, matching the two horn presses on
+`0x102` byte 1 bit 1. It is the horn, not the boot.
+
+The boot was opened at 338.6 s to photograph it (`photo boot`). **No `0x103` byte changed at
+that time.** The guided boot check was never started, so there is no window to attribute
+anything to either.
+
+Conclusion: **this vehicle does not report a boot/seat lock state on the monitored bus**, or
+it is not in the V6 map. The boot step therefore declares no confirmed source and reports
+that it cannot be observed, rather than failing as though the technician did something
+wrong. A confirmed position can be recorded on the vehicle with the signal mapping check and
+saved as a learned override.
+
+## Other observations
+
+- `0x102` byte 0 bit 2 (`high_beam`) reads **high at rest and through most of the session**,
+  dropping during the beam window. The polarity of this bit is the reverse of what the name
+  suggests. The beam check passed because it saw low then high, so the mapping is left as
+  the reference defines it, flagged unconfirmed.
+- `0x102` byte 2 bit 2 (`indicator_center`) follows both indicators, consistent with a
+  combined telltale rather than a hazard switch.
+- `0x102` bytes 3, 5, 7 and `0x104` bytes 1–7 are constant for the whole session.
+
+## Report layout
+
+Eight pages: summary; cell voltage balance with the assessment statement; the
+diagnostic inspection record; battery analysis; diagnostic detail; then photographs
+four to a page in capture-slot order.
+
+The assessment statement sits on page 2 with the cell chart reduced to 132 pt to make
+room. Battery analysis and diagnostic detail are two pages because charge level,
+health, capacity, faults, charger and data quality together need about 770 pt against
+632 pt of usable height.
+
+## Cell voltage display
+
+The cell channels decode to 0.1 mV. Printing three decimals showed fourteen bars all
+labelled 4.061 V at visibly different heights, because the real values run 4.0606 to
+4.0621 V. The labels now carry four decimals and the spread is reported to 0.1 mV
+(1.5 mV here, previously rounded to 2 mV). The chart's vertical axis is zoomed to the
+readings with at least 2 mV of headroom and says so, since a 1.5 mV spread is invisible
