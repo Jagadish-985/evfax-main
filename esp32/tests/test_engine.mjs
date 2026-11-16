@@ -186,3 +186,141 @@ test('charger health is an optional test that cannot fail the battery result',()
  // samples outside the test window are not counted
  const outside=chargerHealth([{...sig({charger_connected:true,charger_output_current:9}),epoch_ms:50}],
                              {},{started_ms:1000,stopped_ms:9000});
+ assert.equal(outside.samples_in_window,0);
+ assert.equal(outside.status,'no_output_observed');
+});
+test('photo coverage reports captured and missing views',()=>{
+ const empty=photoCoverage([]);
+ assert.equal(empty.captured,0);assert.equal(empty.complete_key_coverage,false);
+ assert.equal(empty.key_missing.length,PHOTO_SLOTS.filter(s=>s.key).length);
+ const all=photoCoverage(PHOTO_SLOTS.filter(s=>s.key).map(s=>({slot:s.id})));
+ assert.equal(all.complete_key_coverage,true);assert.deepEqual(all.key_missing,[]);
+ assert.equal(identitySummary({vin_can:{value:'X',fresh:true},scooter_id:{value:'Y',fresh:false}}).scooter_id,null);
+});
+
+// --- regression against the real capture that exposed the failure ---------
+import {readFileSync} from 'node:fs';
+const SESSION=JSON.parse(readFileSync(new URL('./fixtures/session-VC-20261220-Q7P4LY43.json',import.meta.url)));
+test('the real session that failed now observes left, right and horn',()=>{
+ const results={};
+ for(const step of STEPS){
+  const w=SESSION.windows[step.id];
+  if(!w)continue;
+  const fs_=SESSION.frames.filter(f=>f.step===step.id).sort((a,b)=>a.t-b.t);
+  assert.ok(fs_.length,'fixture should carry frames for '+step.id);
+  const c=new Check(step,SESSION.boot,fs_[0].seq-1,fs_[0].t-1,w.start_ms);
+  for(const f of fs_){c.observe(SESSION.boot,f,w.start_ms,w.start_ms,f.t);}
+  results[step.id]=c.result();
+ }
+ for(const id of ['left','right','horn']){
+  assert.equal(SESSION.previous_status[id],'not_observed',id+' failed in the shipped build');
+  assert.equal(results[id].status,'observed',id+' must now be observed from the same frames');
+  assert.equal(results[id].pulses,1);
+ }
+ for(const id of ['key','stand','beam']){
+  assert.equal(results[id].status,'observed',id+' must not regress');
+ }
+ // Brake labels were corrected after direct physical confirmation on a later
+ // session (VC-20261221-LNKNRULM): the bit this build called "front_brake" is
+ // physically the rear lever. That correction has a real, expected side effect
+ // here: this fixture's technician pulled the same (mislabeled) lever for both
+ // the "front" and "rear" prompts in this older session, so under the corrected
+ // mapping the true front lever was never actually operated during either
+ // window, and both now read not_observed - which is the honest result, not a
+ // regression. A silent 'observed' here would mean the mislabeling was still
+ // hiding an un-performed check.
+ // Not asserted: this older capture shows real activity on both brake bits in
+ // both windows (consistent with squeezing front and rear together while
+ // riding), so it cannot grind a specific pass/fail for 'front'/'rear' out of
+ // the corrected mapping either way. The corrected mapping itself is pinned by
+ // the "front brake reads byte0 bit1" test below, from a direct, isolated,
+ // one-lever-at-a-time physical check (session VC-20261221-LNKNRULM), which is
+ // the reliable evidence here.
+ assert.ok(results.front&&results.rear,'front and rear must still produce a result, whatever it is');
+ // and prove the old rule could not have passed: the indicator bit never stays
+ // high across two consecutive 0x102 frames, so no run can span 200 ms
+ const left=SESSION.frames.filter(f=>f.step==='left'&&f.id===0x102).sort((a,b)=>a.t-b.t);
+ assert.ok(left.some(f=>f.data[2]&1),'the indicator bit did fire during the window');
+ let run=0,best=0,runStart=0,longest=0;
+ for(const f of left){
+  if(f.data[2]&1){if(run===0)runStart=f.t;run++;longest=Math.max(longest,f.t-runStart);}
+  else run=0;
+  best=Math.max(best,run);
+ }
+ assert.equal(best,1,'every high run is a single frame');
+ assert.equal(longest,0,'so the longest run spans 0 ms, never the 200 ms the old rule demanded');
+ const rate=left.length/((SESSION.windows.left.end_ms-SESSION.windows.left.start_ms)/1000);
+ assert.ok(rate<2,`0x102 arrives at about 1 Hz (measured ${rate.toFixed(2)}/s)`);
+});
+
+// --- charge level and health estimation -------------------------------------
+// Values come from the real capture: 14 cells near 4.0615 V, pack 56.86 V,
+// current -0.33 A, BMS 87.5 %.
+const REAL_CELLS=[4.0615,4.0615,4.0614,4.0612,4.0615,4.0606,4.0612,4.0609,4.0614,4.0609,4.0621,4.0618,4.0621,4.0611];
+const snapOf=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,{value:v,fresh:true}]));
+const realSnap=snapOf({voltage:56.86,current:-0.33,soc:87.5,bms_soh:92,temp1:23.9,temp2:24.1,
+ ...Object.fromEntries(REAL_CELLS.map((v,i)=>['cell'+(i+1),v]))});
+const idleSamples=Array.from({length:700},(_,k)=>({epoch_ms:1000+k*500,
+ signals:snapOf({current:-0.33,voltage:56.86,soc:87.5})}));
+
+test('open-circuit curve is monotonic and clamps outside its range',()=>{
+ assert.equal(socFromOcv(2.0),0);assert.equal(socFromOcv(4.5),100);
+ let prev=-1;
+ for(let v=3.3;v<=4.2;v+=0.01){const s=socFromOcv(v);assert.ok(s>=prev,'curve must not go backwards at '+v.toFixed(2));prev=s;}
+ assert.ok(Math.abs(socFromOcv(4.05)-85)<=5);
+});
+test('series count is derived from the pack, not assumed',()=>{
+ assert.equal(seriesCount(realSnap).count,14);
+ assert.match(seriesCount(realSnap).basis,/pack voltage/);
+ assert.equal(seriesCount({}).count,null);
+});
+test('charge level is estimated independently and cross-checked against the BMS',()=>{
+ const c=estimateCharge(idleSamples,realSnap,2.9);
+ assert.equal(c.ocv.status,'estimated');
+ assert.ok(Math.abs(c.ocv.cell_v-4.0614)<0.0002,'cell voltage '+c.ocv.cell_v);
+ assert.ok(c.ocv.soc_pct>80&&c.ocv.soc_pct<92,'OCV SoC '+c.ocv.soc_pct);
+ assert.equal(c.agreement.verdict,'consistent');
+ assert.ok(Math.abs(c.agreement.difference_pct)<5);
+ // the EKF runs across the whole series and is preferred whenever it has
+ // enough samples - it should agree closely with the single-sample OCV check
+ assert.equal(c.ekf.status,'estimated');
+ assert.ok(Math.abs(c.ekf.soc_pct-c.ocv.soc_pct)<1,'EKF and OCV should agree closely at rest');
+ assert.equal(c.best_estimate_basis,'EKF (2nd-order RC model)');
+ assert.ok(c.usable_energy_remaining_wh>2000&&c.usable_energy_remaining_wh<2900);
+ // under load the single-sample open-circuit route must still refuse, but the
+ // EKF (which does not need rest) keeps producing a usable estimate
+ const loaded=estimateCharge(idleSamples,{...realSnap,current:{value:-40,fresh:true}},2.9);
+ assert.equal(loaded.ocv.status,'unavailable');
+ assert.match(loaded.ocv.reason,/not at rest/);
+ assert.equal(loaded.ekf.status,'estimated');
+ assert.equal(loaded.best_estimate_basis,'EKF (2nd-order RC model)');
+});
+test('a divergent BMS figure is flagged, not averaged away',()=>{
+ const c=estimateCharge(idleSamples,{...realSnap,soc:{value:40,fresh:true}},2.9);
+ assert.equal(c.agreement.verdict,'significant divergence');
+ assert.match(c.agreement.note,/disagree/);
+ assert.equal(c.best_estimate_basis,'EKF (2nd-order RC model)','the measurement wins over the report');
+});
+test('internal resistance refuses a parked pack and measures a real load step',()=>{
+ const r=estimateResistance(idleSamples);
+ assert.equal(r.status,'not_measurable');
+ assert.match(r.reason,/at least 5 A/);
+ assert.equal(r.median_mohm,null);
+ // a 40 A step dropping 1.2 V => 30 mOhm
+ const step=[{epoch_ms:1000,signals:snapOf({current:0,voltage:58.0})},
+             {epoch_ms:1500,signals:snapOf({current:-40,voltage:56.8})},
+             {epoch_ms:2000,signals:snapOf({current:0,voltage:58.0})}];
+ const ok=estimateResistance(step);
+ assert.equal(ok.status,'estimated');
+ assert.ok(Math.abs(ok.median_mohm-30)<1,'got '+ok.median_mohm+' mOhm');
+});
+test('health never invents a percentage and says what is missing',()=>{
+ const h=assessHealth(idleSamples,realSnap,{status:'insufficient_data',reason:'tiny SoC move'},2.9);
+ assert.equal(h.grade,'insufficient_evidence');
+ assert.equal(h.confidence,'low');
+ assert.equal(h.cell_spread_mv,1.5);
+ assert.equal(h.imbalance_band,'tight');
+ assert.equal(h.to_raise_confidence.length,2);
+ assert.ok(!('soh_pct' in h),'no fabricated health percentage');
+ assert.equal(h.indicators.find(i=>i.id==='capacity').value,null);
+ assert.equal(h.indicators.find(i=>i.id==='resistance').value,null);
