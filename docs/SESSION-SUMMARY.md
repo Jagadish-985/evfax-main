@@ -77,3 +77,71 @@ Findings and the duty-cycle tables are in
 [`docs/CAN-FINDINGS-VC-20261220-Q7P4LY43.md`](CAN-FINDINGS-VC-20261220-Q7P4LY43.md).
 
 ### The fix
+
+Rewrote the guided-check engine (`Check` class, both languages):
+
+- Each control now declares a list of **candidate CAN sources** (V6 reference position +
+  positions confirmed against this real capture + anything saved via the mapping tool),
+  not a single hardcoded bit.
+- Each step has a `kind`: `steady` (held — still needs the strict two-frame/200 ms
+  dwell) or `momentary` (blink/press — accepted on **one fresh activation frame** after a
+  strictly-confirmed resting state).
+- The report now names which source fired (`0x102/b2.0` etc.) and how (`pulse` vs.
+  `dwell`), so a technician can see the actual evidence, not just "Observed".
+
+**Replayed the real 99,247-frame capture through the new logic:** left, right and horn
+now pass; the five checks that already worked are unaffected; boot correctly reports "no
+confirmed position" instead of failing as if the technician erred. Saved the trimmed
+real-session replay as a permanent regression fixture
+(`esp32/tests/fixtures/session-VC-20261220-Q7P4LY43.json`) so this specific bug can never
+silently come back.
+
+## 4. The 12-point PDF brief
+
+Worked through it against the real captured report:
+
+1. QR caption → "Scan to verify".
+2. "Tested by" → "Tested at" (dynamic, from intake).
+3. "Mileage" → "Odometer Reading".
+4. Battery capacity label split: **nameplate variant** (2.9 kWh) shown separately from
+   **measured usable energy** (only populated when actually measured).
+5. Warranty moved to page 1 (ordered as specified), removed from the old page-4 location,
+   wired to the real warranty data model instead of hardcoded "Not verified".
+6. Footer stripped to just the station name and page count on every page.
+7. Cell-voltage chart rebuilt: zoomed axis (not 0-based, so a ~1.5 mV spread is visible),
+   every bar labelled with its actual 4-decimal value, missing channels shown empty
+   (never interpolated).
+8. "About This Assessment" replaced with the supplied copy.
+9. All timestamps switched to 12-hour AM/PM at display time only (stored values
+   untouched).
+10. VIN plate: photograph → OCR suggestion → manual review/edit → explicit confirm →
+    save (detailed below).
+11. Page-3 heading "Data quality" → "Technician notes", showing the technician's actual
+    notes.
+12. Page 4 tightened after the warranty move; later split further (see below).
+
+Regenerated the PDF from the **real** report data each time and read every page at full
+size to check for overlaps — caught and fixed several real layout bugs this way (not
+just assumed it looked right from the code):
+- Page 1 capacity caption overlapping "State of health".
+- Page 2 axis note running under the next heading.
+- The assessment statement overlapping its own heading and running off the bottom of the
+  page (gave it a wider chart/shorter layout to fit, rather than a separate page, per
+  your preference to keep the graph large and keep page count down).
+- A legend added for the chart, initially colliding with the "Cell channel" axis label —
+  relocated above the chart, then changed to right-aligned with a proper gap below the
+  heading rule per your feedback.
+- "About This Assessment" given visible space below its heading rule (was 3 pt, now
+  ~13 pt) while confirming it still fits on the same page.
+- Page 4 "Battery health assessment" rebuilt from a cramped right-aligned
+  label/value row into a proper table (header row + rule, consistent columns), with
+  everything after it positioned dynamically from the actual content height instead of
+  fixed y-coordinates (previously left a large dead gap before "Usable capacity
+  measurement").
+
+## 5. The stated project objective: charge-level and health algorithms
+
+> "To develop algorithm/s for estimating the battery's charge level and overall health
+> condition."
+
+Added two independent estimators (`estimateCharge`/`estimate_charge`,
