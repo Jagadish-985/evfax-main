@@ -324,3 +324,94 @@ test('health never invents a percentage and says what is missing',()=>{
  assert.ok(!('soh_pct' in h),'no fabricated health percentage');
  assert.equal(h.indicators.find(i=>i.id==='capacity').value,null);
  assert.equal(h.indicators.find(i=>i.id==='resistance').value,null);
+ // with a measured capacity the grade firms up
+ const good=assessHealth(idleSamples,realSnap,{status:'measured',capacity_soh_pct:91,reason:''},2.9);
+ assert.equal(good.grade,'no_degradation_indicators');
+ // a worn pack is called out
+ const worn=assessHealth(idleSamples,realSnap,{status:'measured',capacity_soh_pct:62,reason:''},2.9);
+ assert.equal(worn.grade,'attention');
+ // a wide spread is called out on screening alone
+ const spread=snapOf({voltage:56.86,current:-0.33,soc:87.5,
+  ...Object.fromEntries(REAL_CELLS.map((v,i)=>['cell'+(i+1),i===0?v-0.08:v]))});
+ assert.equal(assessHealth(idleSamples,spread,null,2.9).imbalance_band,'attention');
+});
+test('confidence counts primary measurements, independent of which grade they produce',()=>{
+ // 0 primary measured -> low, whatever the grade
+ const none=assessHealth(idleSamples,realSnap,{status:'insufficient_data',reason:'x'},2.9);
+ assert.equal(none.confidence,'low');
+ assert.match(none.confidence_basis,/0 of 2 primary measurements/);
+ // exactly 1 primary measured (capacity only) -> moderate, same whether the
+ // result is clean or a concern - this was the inconsistency: the old code
+ // gave 'moderate' here only inside the attention branch and 'low' inside the
+ // no_degradation branch for the identical case of one primary measurement
+ const oneClean=assessHealth(idleSamples,realSnap,{status:'measured',capacity_soh_pct:91,reason:''},2.9);
+ assert.equal(oneClean.grade,'no_degradation_indicators');
+ assert.equal(oneClean.confidence,'moderate');
+ assert.match(oneClean.confidence_basis,/1 of 2 primary measurements/);
+ const spread=snapOf({voltage:56.86,current:-0.33,soc:87.5,
+  ...Object.fromEntries(REAL_CELLS.map((v,i)=>['cell'+(i+1),i===0?v-0.08:v]))});
+ const oneConcern=assessHealth(idleSamples,spread,{status:'measured',capacity_soh_pct:91,reason:''},2.9);
+ assert.equal(oneConcern.grade,'attention');
+ assert.equal(oneConcern.confidence,'moderate','one primary measured must give the same confidence regardless of grade');
+ // both primary measurements completed -> high
+ const resistanceStep=[{epoch_ms:1000,signals:snapOf({current:0,voltage:58.0})},
+  {epoch_ms:1500,signals:snapOf({current:-40,voltage:56.8})},
+  {epoch_ms:2000,signals:snapOf({current:0,voltage:58.0})}];
+ const both=assessHealth(resistanceStep,realSnap,{status:'measured',capacity_soh_pct:91,reason:''},2.9);
+ assert.equal(both.confidence,'high');
+ assert.match(both.confidence_basis,/2 of 2 primary measurements/);
+});
+test('photographs are ordered by capture slot, not alphabetically',()=>{
+ const shuffled=[{slot:'rear'},{slot:'damage'},{slot:'vin_plate'},{slot:'battery'},{slot:'front'}];
+ assert.deepEqual(sortPhotos(shuffled).map(p=>p.slot),['vin_plate','front','rear','battery','damage']);
+ assert.deepEqual(sortPhotos([]),[]);
+});
+
+// --- brake swap: confirmed against session VC-20261221-LNKNRULM ---------
+test('front brake reads byte0 bit1 and rear reads bit0, per the confirmed vehicle wiring',()=>{
+ const front=STEPS.find(s=>s.id==='front'),rear=STEPS.find(s=>s.id==='rear');
+ const frontSrc=sourcesFor('front_brake').find(x=>x.origin==='vehicle'||x.origin==='v6');
+ const rearSrc=sourcesFor('rear_brake').find(x=>x.origin==='vehicle'||x.origin==='v6');
+ assert.equal(frontSrc.byte,0);assert.equal(frontSrc.bit,1);
+ assert.equal(rearSrc.byte,0);assert.equal(rearSrc.bit,0);
+ assert.deepEqual(controls([2,0,0,0,0,0,0,0]),{key_on:false,side_stand:false,front_brake:true,rear_brake:false,
+  high_beam:false,horn:false,indicator_left:false,indicator_right:false});
+ assert.deepEqual(controls([1,0,0,0,0,0,0,0]).front_brake,false);
+ assert.deepEqual(controls([1,0,0,0,0,0,0,0]).rear_brake,true);
+});
+
+// --- EKF-based charge estimation ---------------------------------------------
+test('EKF recovers a known simulated SoC trajectory from noisy terminal voltage',()=>{
+ const series=14,R1=0.010,C1=1500,R2=0.020,C2=15000,R0=0.030,Qn=20;
+ let soc=80,v1=0,v2=0;const samples=[];
+ const cellOcv=s=>{let prev=null;for(const [v,sv] of require('node:module').createRequire(import.meta.url)('../VoltCheckESP32/web/engine.mjs')?.OCV_CURVE||[]){}return s;};
+ for(let k=0;k<400;k++){
+  const I=-8+Math.sin(k/15)*3,dt=1;
+  soc-=(I*dt)/(3600*Qn)*100;
+  const a1=Math.exp(-dt/(R1*C1)),a2=Math.exp(-dt/(R2*C2));
+  v1=v1*a1+(-I)*R1*(1-a1);v2=v2*a2+(-I)*R2*(1-a2);
+  const c=[[3.30,0],[3.50,5],[3.60,10],[3.70,20],[3.75,30],[3.79,40],[3.82,50],[3.87,60],[3.95,70],[4.00,80],[4.10,90],[4.15,95],[4.20,100]];
+  let ocv=c[c.length-1][0];
+  for(let i=1;i<c.length;i++){const [v0,s0]=c[i-1],[v1b,s1]=c[i];if(soc<=s1){ocv=v0+(soc-s0)/(s1-s0)*(v1b-v0);break;}}
+  const vTerm=series*ocv-v1-v2+I*R0+(Math.random()-0.5)*0.02;
+  samples.push({epoch_ms:k*1000,signals:{current:{value:I,fresh:true},voltage:{value:vTerm,fresh:true},
+   soc:{value:k===0?82:null,fresh:k===0}}});
+ }
+ const snap=Object.fromEntries(Array.from({length:14},(_,i)=>['cell'+(i+1),{value:3.82,fresh:true}]));
+ snap.voltage={value:series*3.82,fresh:true};
+ const est=estimateChargeEKF(samples,snap,Qn*series*3.82/1000,{status:'estimated',median_mohm:R0*1000});
+ assert.equal(est.status,'estimated');
+ assert.ok(Math.abs(est.soc_pct-soc)<1,`EKF off by ${Math.abs(est.soc_pct-soc).toFixed(2)} points`);
+ assert.ok(est.soc_stddev_pct<1,'filter should be confident with 400 converging samples');
+ assert.equal(est.r0_source,'measured this inspection (load step)');
+});
+test('EKF refuses with too few samples and falls back cleanly in estimateCharge',()=>{
+ const sig=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,{value:v,fresh:true}]));
+ const snap=sig({voltage:56.86,soc:87.5,current:-0.33});
+ const tiny=[{epoch_ms:1,signals:sig({current:-0.3,voltage:56.8})},{epoch_ms:2,signals:sig({current:-0.3,voltage:56.8})}];
+ const direct=estimateChargeEKF(tiny,snap,2.9,null);
+ assert.equal(direct.status,'unavailable');
+ const c=estimateCharge(tiny,snap,2.9);
+ assert.equal(c.ekf.status,'unavailable');
+ assert.ok(c.best_estimate_basis==='resting open-circuit voltage'||c.best_estimate_basis==='BMS-reported value');
+});
