@@ -45,3 +45,42 @@ dialog{background:#272a2f;color:#eee;border:1px solid #45494f;border-radius:25px
 .dialog-close{z-index:5;background:#1b1e24;width:34px;height:34px;border-radius:50%;color:#f2f3f3;box-shadow:0 2px 8px #0002}.dialog-close:hover{background:#424956}
 
 .v6-panel{margin:0 0 24px;padding:17px 20px;background:#272a2f;border-radius:20px;color:#e9eaed}.v6-panel>summary{cursor:pointer;font-weight:600;font-size:14px}.v6-caveat{color:#aeb4bd;font-size:11px;line-height:1.55;max-width:920px}.v6-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.v6-groups section,.v6-cells,.v6-faults{border-top:1px solid #44474c;padding-top:12px;margin-top:12px;min-width:0}.v6-panel h3{font-size:12px;color:#c9cdd3;margin:0 0 8px}.v6-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.v6-item{min-width:0;padding:8px 9px;border-radius:9px;background:#1d1f22;display:grid;gap:4px}.v6-item span{font-size:10px;color:#aeb4bd;overflow-wrap:anywhere}.v6-item b{font-size:12px;overflow-wrap:anywhere}.v6-item small{font-size:9px;color:#858b94}.v6-item .v6-stale{color:#f5bb72}.v6-cells .scroll{max-height:260px;overflow:auto}.v6-cells table{width:100%;font-size:11px}.v6-faults [data-v6-fault-summary]{font-weight:400;color:#9da5af;font-size:10px}.v6-faults [data-v6-fault]{font-size:11px}@media(max-width:650px){.v6-panel{padding:15px 14px}.v6-groups{grid-template-columns:1fr}.v6-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.v6-item{padding:8px}.v6-cells .scroll{margin:0}.v6-cells table{min-width:430px}}
+
+/* Vehicle photographs: capture grid in review, thumbnail grid in the report. */
+.photo-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));margin:4px 0 10px}
+.photo-slot{margin:0;display:flex;flex-direction:column;gap:6px}
+.photo-capture{padding:0;border:1px dashed var(--line);border-radius:12px;background:var(--surface);
+ aspect-ratio:4/3;overflow:hidden;cursor:pointer;display:grid;place-items:center;transition:border-color .18s var(--ease)}
+.photo-capture:hover,.photo-capture:focus-visible{border-color:var(--ink)}
+.photo-slot.has-photo .photo-capture{border-style:solid;border-color:var(--success,var(--green))}
+.photo-capture img{width:100%;height:100%;object-fit:cover;display:block}
+.photo-placeholder{display:grid;place-items:center;color:var(--muted)}
+.photo-placeholder svg{width:26px;height:26px}
+.photo-slot figcaption{display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:1.35}
+.photo-slot figcaption b{font-size:12px;font-weight:600}
+.photo-slot figcaption .hint{font-size:11px;margin:0}
+.photo-slot figcaption .text-button{align-self:flex-start;font-size:11px;padding:0}
+.photo-report-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));margin:8px 0}
+.photo-report-grid figure{margin:0;display:flex;flex-direction:column;gap:6px}
+.photo-report-grid img{width:100%;aspect-ratio:4/3;object-fit:cover;border:1px solid var(--line);border-radius:10px;display:block}
+.photo-report-grid figcaption{font-size:11px;line-height:1.4}
+.photo-report-grid figcaption b{display:block;font-size:12px}
+@media print{.photo-report-grid{grid-template-columns:repeat(3,1fr)}.photo-capture{display:none}}
+
+/* VIN plate review and the optional charger test */
+.vin-review{margin:6px 0 12px}
+.vin-review img{width:100%;max-height:260px;object-fit:contain;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.vin-capture{gap:6px}
+.vin-capture>span:first-child{font-size:12px;color:var(--muted)}
+.vin-capture .hint{margin:0;font-size:11px}
+#chargerStatus{font-size:13px;line-height:1.5;margin-bottom:10px}
+
+/* Guided VIN plate capture: live preview with an alignment frame */
+.vin-camera{position:relative;width:100%;aspect-ratio:4/3;background:#0b0d10;border-radius:12px;overflow:hidden;margin:8px 0 10px}
+.vin-camera video{width:100%;height:100%;object-fit:contain;display:block;background:#0b0d10}
+.vin-guide{position:absolute;border:2px solid #4ade80;border-radius:6px;
+ box-shadow:0 0 0 2000px rgba(0,0,0,.45);pointer-events:none;display:flex;align-items:flex-start;justify-content:center}
+.vin-guide span{transform:translateY(-22px);font-size:11px;font-weight:600;color:#fff;
+ background:rgba(0,0,0,.65);padding:2px 8px;border-radius:999px;white-space:nowrap}
+#vinTorch[hidden]{display:none}
+@media (max-width:480px){.vin-camera{aspect-ratio:3/4}.vin-guide span{font-size:10px}}
