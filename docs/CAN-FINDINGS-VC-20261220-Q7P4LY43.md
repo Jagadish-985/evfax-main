@@ -96,3 +96,40 @@ labelled 4.061 V at visibly different heights, because the real values run 4.060
 4.0621 V. The labels now carry four decimals and the spread is reported to 0.1 mV
 (1.5 mV here, previously rounded to 2 mV). The chart's vertical axis is zoomed to the
 readings with at least 2 mV of headroom and says so, since a 1.5 mV spread is invisible
+on a zero-based axis.
+
+## Identity on the bus
+
+`0x091`, `0x092`, `0x093` and `0x07a` never appeared in this capture, so the VIN could
+not be read from CAN. Only `0x163` and `0x164` were present, giving a battery
+identifier of `01187636`. The VIN therefore has to come from the plate.
+
+## Reading the VIN plate
+
+The plate in this session reads `MYHACADB7SBK51629`. It is laser-etched grey on a black
+moulding, photographed rotated 90 degrees, slightly soft and partly shadowed.
+
+Tesseract was installed and tried against it: as shot, then contrast-stretched, then
+cropped tightly to the number strip, at four rotations and both polarities. The best
+confidence was 30 % and no attempt produced a plausible number. This is a property of
+the photograph, not of the wiring: etched grey-on-black at that scale and focus is
+beyond a general-purpose OCR engine.
+
+The fix is framing, not post-processing. The VIN button now opens a live preview with
+an alignment frame and the number is read from that framed region only, at full sensor
+resolution. Framing the number across the box gives the engine roughly ten times the
+pixels per character of a whole-vehicle snapshot.
+
+Measured on the same number rendered sharp and framed: **MYHACADB7SBK51629 read exactly,
+at 92 % confidence**. The same engine on the original snapshot peaked at 30 % and
+produced nothing usable. The bottleneck was pixels per character, not the engine.
+
+A framed capture is already upright, so only 0 and 180 degrees are tried; a file-picked
+photograph still gets all four rotations and both polarities. Candidates are scored
+against the 17-character VIN pattern and the confidence is shown. When reading fails the
+plate is displayed large and the technician types the number. Nothing is saved without an
+explicit confirmation either way.
+
+Guided capture needs a secure context. The localhost station qualifies. The ESP32 serves
+plain HTTP on 192.168.4.1, where the browser blocks camera access for the same reason it
+blocks geolocation, so that build falls back to the file picker, which on a phone still
