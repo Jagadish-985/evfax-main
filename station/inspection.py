@@ -68,8 +68,8 @@ def read_source(frame,src):
 def check_signals(frame):
     """Signals a guided check may read, keyed by the CAN id the step declares."""
     if frame['ext'] or frame['rtr']:return None
-    if frame['id']is0x102:return controls(frame['data'])
-    if frame['id']is0x103:return locks(frame['data'])
+    if frame['id']==0x102:return controls(frame['data'])
+    if frame['id']==0x103:return locks(frame['data'])
     return None
 
 # V6 signal map adapted from the upstream Apache-2.0 reference. Values are
@@ -81,76 +81,76 @@ def decode_frame(cid,d):
     si=lambda v:v-65536 if v>=32768 else v
     v={}
     def ascii_bytes(a,b): return ''.join(chr(x) if 48<=x<=57 or 65<=x<=90 or 97<=x<=122 else '?' for x in d[a:b]).rstrip('?')
-    if cidis0x102 and len(d)>=8:
+    if cid==0x102 and len(d)>=8:
         v.update(controls(d) or {});v.update(start_switch=bool(d[0]&16),kill_switch=bool(d[0]&32),storage_switch=bool(d[0]&64),indicator_center=bool(d[2]&4),pdu_voltage=u(6)/1000)
-    if cidis0x103 and len(d)>=2:v.update(seat_lock=bool(d[1]&2),charger_lock2=bool(d[1]&4),charger_lock1=bool(d[1]&8))
-    if cidis0x101 and len(d)>=5:v.update(mode=d[1],smart_eco=bool(d[3]&64),forced_eco=bool(d[4]&4),nav_joystick=d[1]&7)
-    if cidis0x131 and len(d)>=6:v.update(soc=u(4)/100,balancing=((d[2]>>4)|((d[3]&15)<<4))&1,charger_connected=bool(d[2]&64))
-    if cidis0x13d and len(d)>=6:v['delta_soc']=u(4)/100
-    if cidis0x141 and len(d)>=8:v.update(voltage=u(0)/100,imbalance=u(2)/10000)
-    if cidis0x14d and len(d)>=8:v.update(bms_soh=u(4)/100,max_cell_soh=u(4)/100,min_cell_soh=u(6)/100)
-    if cidis0x200 and len(d)>=8:v.update(range_display_km=d[6],display_fan=bool((d[7]>>4)&1))
-    if cidis0x510 and len(d)>=4:v['rpm']=int(si(u(2))*5/6);v['tc_rpm']=v['rpm']
+    if cid==0x103 and len(d)>=2:v.update(seat_lock=bool(d[1]&2),charger_lock2=bool(d[1]&4),charger_lock1=bool(d[1]&8))
+    if cid==0x101 and len(d)>=5:v.update(mode=d[1],smart_eco=bool(d[3]&64),forced_eco=bool(d[4]&4),nav_joystick=d[1]&7)
+    if cid==0x131 and len(d)>=6:v.update(soc=u(4)/100,balancing=((d[2]>>4)|((d[3]&15)<<4))&1,charger_connected=bool(d[2]&64))
+    if cid==0x13d and len(d)>=6:v['delta_soc']=u(4)/100
+    if cid==0x141 and len(d)>=8:v.update(voltage=u(0)/100,imbalance=u(2)/10000)
+    if cid==0x14d and len(d)>=8:v.update(bms_soh=u(4)/100,max_cell_soh=u(4)/100,min_cell_soh=u(6)/100)
+    if cid==0x200 and len(d)>=8:v.update(range_display_km=d[6],display_fan=bool((d[7]>>4)&1))
+    if cid==0x510 and len(d)>=4:v['rpm']=int(si(u(2))*5/6);v['tc_rpm']=v['rpm']
     if cid in (0x132,0x133,0x134) and len(d)>=8:
         start=1+(cid-0x132)*4
         for i in range(4):v['cell'+str(start+i)]=u(i*2)/10000
-    if cidis0x135 and len(d)>=4:v.update(cell13=u(0)/10000,cell14=u(2)/10000)
-    if cidis0x135 and len(d)>=8:v.update(afe_die_temp=si(u(4))/100,current=si(u(6))/100,pack_current=si(u(6))/100)
-    if cidis0x14e and len(d)>=8:v.update({'cell_soh'+str(i+1):d[i] for i in range(8)})
-    if cidis0x14f and len(d)>=6:v.update({'cell_soh'+str(i+9):d[i] for i in range(6)})
-    if cidis0x136 and len(d)>=8:v.update({'temp'+str(i+1):si(u(i*2))/100 for i in range(4)})
-    if cidis0x137 and len(d)>=8:v.update(temp5=si(u(0))/100,eft_temp=si(u(2))/100,eci_temp=si(u(4))/100,sense_temp=si(u(6))/100)
-    if cidis0x139 and len(d)>=6:v.update(derated_discharge_current=u(0)/100,derated_charge_current=u(2)/100,derated_regen_current=u(4)/100)
-    if cidis0x142 and len(d)>=8:v.update(min_v1_est=si(u(0))/10000,min_v2_est=si(u(2))/10000,min_soc_est=u(4)/100,discharge_temp_limit=u(6)/100)
+    if cid==0x135 and len(d)>=4:v.update(cell13=u(0)/10000,cell14=u(2)/10000)
+    if cid==0x135 and len(d)>=8:v.update(afe_die_temp=si(u(4))/100,current=si(u(6))/100,pack_current=si(u(6))/100)
+    if cid==0x14e and len(d)>=8:v.update({'cell_soh'+str(i+1):d[i] for i in range(8)})
+    if cid==0x14f and len(d)>=6:v.update({'cell_soh'+str(i+9):d[i] for i in range(6)})
+    if cid==0x136 and len(d)>=8:v.update({'temp'+str(i+1):si(u(i*2))/100 for i in range(4)})
+    if cid==0x137 and len(d)>=8:v.update(temp5=si(u(0))/100,eft_temp=si(u(2))/100,eci_temp=si(u(4))/100,sense_temp=si(u(6))/100)
+    if cid==0x139 and len(d)>=6:v.update(derated_discharge_current=u(0)/100,derated_charge_current=u(2)/100,derated_regen_current=u(4)/100)
+    if cid==0x142 and len(d)>=8:v.update(min_v1_est=si(u(0))/10000,min_v2_est=si(u(2))/10000,min_soc_est=u(4)/100,discharge_temp_limit=u(6)/100)
     if cid in (0x143,0x144,0x145) and len(d)>=8:
         start=(cid-0x143)*4+1
         for i in range(4):v['cell_soc'+str(start+i)]=u(i*2)/100
-    if cidis0x146 and len(d)>=6:v.update(cell_soc13=u(0)/100,cell_soc14=u(2)/100,max_soc=u(4)/100)
-    if cidis0x148 and len(d)>=6:v.update(charge_cell_rule=u(0)/100,charge_cmd_rate_limited=u(2)/100,charge_post_quantizer=si(u(4))/100)
-    if cidis0x151 and len(d)>=6:v['soe']=u(4)/100
-    if cidis0x212 and len(d)>=4:v['odometer']=int.from_bytes(bytes(d[:4]),'little')/1000
-    if cidis0x162 and len(d)>=7:v.update(bms_hw_version=d[1],bms_firmware='.'.join(map(str,d[4:7])))
-    if cidis0x107 and len(d)>=7:v['body_firmware']='.'.join(map(str,d[4:7]))
-    if cidis0x216 and len(d)>=7:v['gateway_firmware']='.'.join(map(str,d[4:7]))
-    if cidis0x70b and len(d)>=4:v['motor_firmware']='.'.join(map(str,d[1:4]))
-    if cidis0x163 and len(d)>=8:v['battery_id']=ascii_bytes(2,8)
-    if cidis0x164 and len(d)>=8:v['battery_id']=(v.get('battery_id','')+ascii_bytes(0,8))
-    if cidis0x201 and len(d)>=8:
+    if cid==0x146 and len(d)>=6:v.update(cell_soc13=u(0)/100,cell_soc14=u(2)/100,max_soc=u(4)/100)
+    if cid==0x148 and len(d)>=6:v.update(charge_cell_rule=u(0)/100,charge_cmd_rate_limited=u(2)/100,charge_post_quantizer=si(u(4))/100)
+    if cid==0x151 and len(d)>=6:v['soe']=u(4)/100
+    if cid==0x212 and len(d)>=4:v['odometer']=int.from_bytes(bytes(d[:4]),'little')/1000
+    if cid==0x162 and len(d)>=7:v.update(bms_hw_version=d[1],bms_firmware='.'.join(map(str,d[4:7])))
+    if cid==0x107 and len(d)>=7:v['body_firmware']='.'.join(map(str,d[4:7]))
+    if cid==0x216 and len(d)>=7:v['gateway_firmware']='.'.join(map(str,d[4:7]))
+    if cid==0x70b and len(d)>=4:v['motor_firmware']='.'.join(map(str,d[1:4]))
+    if cid==0x163 and len(d)>=8:v['battery_id']=ascii_bytes(2,8)
+    if cid==0x164 and len(d)>=8:v['battery_id']=(v.get('battery_id','')+ascii_bytes(0,8))
+    if cid==0x201 and len(d)>=8:
         v['charger_output_voltage']=int.from_bytes(bytes(d[:4]),'little')/1000;v['charger_output_current']=int.from_bytes(bytes(d[4:8]),'little')/1000;v['charger_power_w']=v['charger_output_voltage']*v['charger_output_current']
-    if cidis0x203 and len(d)>=4:v['charger_input_voltage']=int.from_bytes(bytes(d[:4]),'little')/1000
-    if cidis0x208 and len(d)>=4:v.update(charger_fan1=u(0),charger_fan2=u(2))
-    if cidis0x18c and len(d)>=6:
+    if cid==0x203 and len(d)>=4:v['charger_input_voltage']=int.from_bytes(bytes(d[:4]),'little')/1000
+    if cid==0x208 and len(d)>=4:v.update(charger_fan1=u(0),charger_fan2=u(2))
+    if cid==0x18c and len(d)>=6:
         mi=(((d[2]>>5)|((d[3]&31)<<3))+((((d[3]>>5)|((d[4]&31)<<3))&1)*256)-(((d[3]>>5)&1)*512))
         v.update(motor_current=mi/10,motor_temp=(((d[4]&63)<<2)|(d[3]>>6))-40,controller_temp=(((d[5]&63)<<2)|(d[4]>>6))-40)
-    if cidis0x38c and len(d)>=8:v.update(throttle_output=((d[3]>>2)|((d[4]&3)<<6))-(((d[4]>>1)&1)*256),throttle3=((d[5]>>4)|((d[6]&15)<<4))-(((d[6]>>3)&1)*256),throttle1=((d[6]>>4)|((d[7]&15)<<4))-(((d[7]>>3)&1)*256))
-    if cidis0x140 and len(d)>=4:
+    if cid==0x38c and len(d)>=8:v.update(throttle_output=((d[3]>>2)|((d[4]&3)<<6))-(((d[4]>>1)&1)*256),throttle3=((d[5]>>4)|((d[6]&15)<<4))-(((d[6]>>3)&1)*256),throttle1=((d[6]>>4)|((d[7]&15)<<4))-(((d[7]>>3)&1)*256))
+    if cid==0x140 and len(d)>=4:
         v.update(humidity=u(0)/100,ambient=si(u(2))/100)
         if len(d)>=6:v['soc_ekf']=u(4)/100
-    if cidis0x100 and len(d)>=8:v['module_uptime_raw']=int.from_bytes(bytes(d[:8]),'little')
-    if cidis0x112 and len(d)>=6:v.update(imu_roll=si(u(0))/100,imu_pitch=si(u(2))/100,imu_yaw=si(u(4))/100,imu_orientation=d[4])
-    if cidis0x104 and len(d)>=4:
+    if cid==0x100 and len(d)>=8:v['module_uptime_raw']=int.from_bytes(bytes(d[:8]),'little')
+    if cid==0x112 and len(d)>=6:v.update(imu_roll=si(u(0))/100,imu_pitch=si(u(2))/100,imu_yaw=si(u(4))/100,imu_orientation=d[4])
+    if cid==0x104 and len(d)>=4:
         bits=(d[0]&63)|((d[1]&63)<<6)|(d[2]<<12)|((d[3]&3)<<20);v.update(fault_bits=bits,faults_seen=True)
         v.update({'fault_active_'+str(i):bool(bits&(1<<i)) for i in range(22)})
-    if cidis0x07a and len(d)>=8:v['scooter_id']=ascii_bytes(0,8)
-    if cidis0x091 and len(d)>=8:v['vin_can']=ascii_bytes(0,8)
-    if cidis0x092 and len(d)>=8:v['vin_can']=v.get('vin_can','')+ascii_bytes(0,8)
-    if cidis0x093 and len(d)>=1:v['vin_can']=v.get('vin_can','')+ascii_bytes(0,1)
-    if cidis0x110 and len(d)>=6:v.update(imu_accel_x=si(u(0)),imu_accel_y=si(u(2)),imu_accel_z=si(u(4)))
-    if cidis0x120 and len(d)>=3:v['park_assist_a']=d[2]
-    if cidis0x121 and len(d)>=3:v['park_assist_b']=d[2]
-    if cidis0x130 and len(d)>=5:v['bms_uptime_raw']=int.from_bytes(bytes(d[:5]),'little')
-    if cidis0x154 and len(d)>=8:v.update(board_temp_ref_v=u(0),vref2=u(2),vref3=u(4),mosfet_power_v=u(6))
-    if cidis0x155 and len(d)>=2:v['afe_vreg']=u(0)
-    if cidis0x190 and len(d)>=8:v.update(charger_mode=d[0],charger_uid=d[5]+d[6]*256+d[7]*65536)
-    if cidis0x206 and len(d)>=8:
+    if cid==0x07a and len(d)>=8:v['scooter_id']=ascii_bytes(0,8)
+    if cid==0x091 and len(d)>=8:v['vin_can']=ascii_bytes(0,8)
+    if cid==0x092 and len(d)>=8:v['vin_can']=v.get('vin_can','')+ascii_bytes(0,8)
+    if cid==0x093 and len(d)>=1:v['vin_can']=v.get('vin_can','')+ascii_bytes(0,1)
+    if cid==0x110 and len(d)>=6:v.update(imu_accel_x=si(u(0)),imu_accel_y=si(u(2)),imu_accel_z=si(u(4)))
+    if cid==0x120 and len(d)>=3:v['park_assist_a']=d[2]
+    if cid==0x121 and len(d)>=3:v['park_assist_b']=d[2]
+    if cid==0x130 and len(d)>=5:v['bms_uptime_raw']=int.from_bytes(bytes(d[:5]),'little')
+    if cid==0x154 and len(d)>=8:v.update(board_temp_ref_v=u(0),vref2=u(2),vref3=u(4),mosfet_power_v=u(6))
+    if cid==0x155 and len(d)>=2:v['afe_vreg']=u(0)
+    if cid==0x190 and len(d)>=8:v.update(charger_mode=d[0],charger_uid=d[5]+d[6]*256+d[7]*65536)
+    if cid==0x206 and len(d)>=8:
         limit=struct.unpack('<f',bytes(d[4:8]))[0]
         if math.isfinite(limit):v['charger_soc_limit']=limit
-    if cidis0x209 and len(d)>=3:v['motor_mcu_temp']=d[2] if d[2]<128 else d[2]-256
-    if cidis0x420 and len(d)>=2:v['charger_current_reference']=u(0)
-    if cidis0x421 and len(d)>=1:v['charger_docv']=True
-    if cidis0x422 and len(d)>=1:v['charger_stop']=d[0]
-    if cidis0x460 and len(d)>=5:v.update(charger_ack_nack=d[2],charger_nack_reason=d[3],charger_fw_version=d[4])
-    if cidis0x601 and len(d)>=4:v['motor_controller_rpm']=int.from_bytes(bytes(d[:4]),'little',signed=True)
+    if cid==0x209 and len(d)>=3:v['motor_mcu_temp']=d[2] if d[2]<128 else d[2]-256
+    if cid==0x420 and len(d)>=2:v['charger_current_reference']=u(0)
+    if cid==0x421 and len(d)>=1:v['charger_docv']=True
+    if cid==0x422 and len(d)>=1:v['charger_stop']=d[0]
+    if cid==0x460 and len(d)>=5:v.update(charger_ack_nack=d[2],charger_nack_reason=d[3],charger_fw_version=d[4])
+    if cid==0x601 and len(d)>=4:v['motor_controller_rpm']=int.from_bytes(bytes(d[:4]),'little',signed=True)
     if cid in (0x7b1,0x7b9):v['diagnostic_frame']=cid
     return v
 
@@ -187,20 +187,20 @@ class Check:
         pairs=self.reads(frame)
         if not pairs:return
         self.after_seq=frame['seq']
-        momentary=self.step.get('kind')is'momentary' and self.phaseis'action'
+        momentary=self.step.get('kind')=='momentary' and self.phase=='action'
         for src,v in pairs:
             key='0x%x/b%d.%d'%(src['can_id'],src['byte'],src['bit'])
             self.sources_seen[key]=self.sources_seen.get(key,0)+(1 if v else 0)
-            if self.step.get('mode')is'any':
-                if self.phaseis'prepare':
+            if self.step.get('mode')=='any':
+                if self.phase=='prepare':
                     if self.baseline is None:self.baseline=v
                     expected=self.baseline
                 else:
-                    if visself.baseline:continue
+                    if v==self.baseline:continue
                     if self.changed is None:self.changed=v
                     expected=self.changed
             else:
-                expected=self.step['from'] if self.phaseis'prepare' else self.step['to']
+                expected=self.step['from'] if self.phase=='prepare' else self.step['to']
             if v!=expected:continue
             if momentary:
                 self.pulses+=1;self.fired_source=key
@@ -213,26 +213,26 @@ class Check:
                 self.fired_source=key
                 self.evidence.append({'phase':self.phase,'value':expected,'frame':frame,'boot':boot,
                                       'phone_epoch_ms':wall,'source':key,'source_origin':src['origin'],'rule':'dwell'})
-                if self.phaseis'prepare':
+                if self.phase=='prepare':
                     self.phase='action';self.first=None;self.count=0
                 else:
                     self.status='observed';self.phase='done'
             return
         if not momentary:self.first=None;self.count=0
     def tick(self,now=None):
-        if self.statusis'running' and (now if now is not None else time.time())-self.started>self.step['timeout_s']:
-            self.fail('The resting state was not confirmed within 60 seconds' if self.phaseis'prepare'
+        if self.status=='running' and (now if now is not None else time.time())-self.started>self.step['timeout_s']:
+            self.fail('The resting state was not confirmed within 60 seconds' if self.phase=='prepare'
                       else 'The change was not observed within 60 seconds')
     def fail(self,reason):self.status='not_observed';self.reason=reason;self.phase='done'
     def result(self):
-        any_mode=self.step.get('mode')is'any'
+        any_mode=self.step.get('mode')=='any'
         return {'id':self.step['id'],'title':self.step['title'],'signal':self.step['signal'],
                 'can_id':self.step['can_id'],'mode':self.step.get('mode','fixed'),'kind':self.step.get('kind','steady'),
                 'status':self.status,'phase':self.phase,'reason':self.reason,
                 'observed_from':self.baseline if any_mode else self.step['from'],
                 'observed_to':self.changed if any_mode else self.step['to'],
                 'rule':('one fresh activation frame (bus sends this id at about 1 Hz)'
-                        if self.step.get('kind')is'momentary' else 'two distinct frames at least 200 ms apart'),
+                        if self.step.get('kind')=='momentary' else 'two distinct frames at least 200 ms apart'),
                 'sources_declared':['0x%x/b%d.%d (%s)'%(x['can_id'],x['byte'],x['bit'],x['origin']) for x in self.sources],
                 'source_observed':self.fired_source,'source_activity':self.sources_seen,'pulses':self.pulses,
                 'evidence':self.evidence}
@@ -258,7 +258,7 @@ CHARGER_FIELDS=['charger_connected','charger_output_voltage','charger_output_cur
 IDENTITY_FIELDS=['vin_can','scooter_id','battery_id','bms_hw_version','bms_firmware','body_firmware','gateway_firmware','motor_firmware']
 BOARD_FIELDS=['board_temp_ref_v','vref2','vref3','mosfet_power_v','afe_vreg','afe_die_temp','eft_temp','eci_temp','sense_temp']
 def _num(v):
-    if v is None or isinstance(v,bool) or vis'':return None
+    if v is None or isinstance(v,bool) or v=='':return None
     try:
         f=float(v)
     except (TypeError,ValueError):return None
@@ -303,7 +303,278 @@ def warranty_status(intake=None,odometer_km=None,now_ms=None):
     known=[v for v in (r['time_status'],r['distance_status']) if v!='unknown']
     if not known:r['status']='unknown'
     elif any(v in ('term expired','limit exceeded') for v in known):r['status']='out of warranty'
-    else:r['status']='in warranty' if len(known)is2 else 'in warranty on recorded criterion'
+    else:r['status']='in warranty' if len(known)==2 else 'in warranty on recorded criterion'
     return r
 
 CAPACITY_MIN_DELTA_SOC=5.0
+CAPACITY_MIN_SPAN_S=60.0
+CAPACITY_MAX_GAP_S=5.0
+CAPACITY_MIN_SAMPLES=120
+
+def estimate_capacity(samples,nameplate_kwh=2.9):
+    """Usable capacity from the recorded session. Charge moved is integrated with the
+    trapezoidal rule over the BMS current channel, energy over V(t)xI(t), and the result
+    is scaled by the state of charge actually traversed. Charge and discharge are kept
+    apart so a mixed session cannot cancel itself out. Thresholds exist because dividing
+    a small throughput by a near-zero SoC change produces a meaningless number.
+    Mirrors estimateCapacity in esp32/VoltCheckESP32/web/engine.mjs."""
+    r={'status':'insufficient_data',
+       'method':'trapezoidal integration of BMS pack current and power, scaled by the state of charge traversed',
+       'nameplate_kwh':nameplate_kwh,'reason':'','unmet':[],'used_samples':0,'rejected_samples':0,'span_s':0,
+       'soc_start':None,'soc_end':None,'delta_soc_pct':None,'direction':None,
+       'charge_throughput_ah':None,'energy_throughput_wh':None,
+       'discharge_ah':None,'discharge_wh':None,'charge_ah':None,'charge_wh':None,
+       'usable_capacity_ah':None,'usable_capacity_kwh':None,'capacity_soh_pct':None,
+       'mean_current_a':None,'excluded_gap_s':0,
+       'thresholds':{'min_delta_soc_pct':CAPACITY_MIN_DELTA_SOC,'min_span_s':CAPACITY_MIN_SPAN_S,
+                     'min_samples':CAPACITY_MIN_SAMPLES,'max_gap_s':CAPACITY_MAX_GAP_S},
+       'limits':'Depends on BMS current scaling and SoC accuracy. Not an OEM capacity test. Reported separately from BMS-reported SoH.'}
+    all_rows=samples or []
+    pts=[]
+    for s_ in all_rows:
+        sig=(s_ or {}).get('signals') or {}
+        cur,soc=sig.get('current'),sig.get('soc')
+        if not cur or not soc or not cur.get('fresh') or not soc.get('fresh'):continue
+        ci,si_=_num(cur.get('value')),_num(soc.get('value'))
+        if ci is None or si_ is None:continue
+        volt=sig.get('voltage')
+        pts.append((s_['epoch_ms'],ci,si_,_num(volt.get('value')) if volt and volt.get('fresh') else None))
+    pts.sort(key=lambda x:x[0])
+    r['used_samples']=len(pts);r['rejected_samples']=len(all_rows)-len(pts)
+    if len(pts)<2:
+        r['unmet'].append('fresh samples')
+        r['reason']='Fewer than two samples carried a fresh current and state-of-charge reading.'
+        return r
+    r['span_s']=round((pts[-1][0]-pts[0][0])/1000,1)
+    r['soc_start'],r['soc_end']=pts[0][2],pts[-1][2]
+    r['delta_soc_pct']=round(r['soc_end']-r['soc_start'],2)
+    ah=wh=d_ah=d_wh=c_ah=c_wh=gap=isum=0.0;isamp=0
+    for a,b in zip(pts,pts[1:]):
+        dt=(b[0]-a[0])/1000
+        if dt<=0:continue
+        if dt>CAPACITY_MAX_GAP_S:gap+=dt;continue
+        i=(a[1]+b[1])/2
+        q=i*dt/3600
+        ah+=q;isum+=i;isamp+=1
+        e=i*((a[3]+b[3])/2)*dt/3600 if (a[3] is not None and b[3] is not None) else 0.0
+        wh+=e
+        if i<0:d_ah-=q;d_wh-=e
+        else:c_ah+=q;c_wh+=e
+    r['excluded_gap_s']=round(gap,1)
+    r['mean_current_a']=round(isum/isamp,3) if isamp else None
+    r['charge_throughput_ah']=round(abs(ah),3);r['energy_throughput_wh']=round(abs(wh),1)
+    r['discharge_ah']=round(d_ah,3);r['discharge_wh']=round(d_wh,1)
+    r['charge_ah']=round(c_ah,3);r['charge_wh']=round(c_wh,1)
+    d=abs(r['delta_soc_pct'])
+    r['direction']='discharge' if r['delta_soc_pct']<0 else ('charge' if r['delta_soc_pct']>0 else 'none')
+    if r['span_s']<CAPACITY_MIN_SPAN_S:
+        r['unmet'].append('recording of at least %d s (had %s s)'%(CAPACITY_MIN_SPAN_S,r['span_s']))
+    if len(pts)<CAPACITY_MIN_SAMPLES:
+        r['unmet'].append('at least %d usable samples (had %d)'%(CAPACITY_MIN_SAMPLES,len(pts)))
+    if d<CAPACITY_MIN_DELTA_SOC:
+        r['unmet'].append('a state-of-charge change of at least %d %% (had %.2f %%)'%(CAPACITY_MIN_DELTA_SOC,d))
+    if r['unmet']:
+        r['reason']=('Insufficient measurement data: this inspection did not meet '+', '.join(r['unmet'])+'. '
+            +'Over %s s the pack moved %.3f Ah and %.1f Wh while the reported state of charge changed by %.2f %%. '%(
+                r['span_s'],r['charge_throughput_ah'],r['energy_throughput_wh'],d)
+            +'Scaling that to a full pack would multiply the measurement error by about %s, so no capacity figure is reported. '%(
+                ('%dx'%round(100/d)) if d>0 else 'infinity')
+            +'Run a guided capacity measurement: ride or charge until the state of charge has moved at least %d %% while recording.'%CAPACITY_MIN_DELTA_SOC)
+        return r
+    use_ah=d_ah if r['direction']=='discharge' else c_ah
+    use_wh=d_wh if r['direction']=='discharge' else c_wh
+    r['usable_capacity_ah']=round(use_ah/(d/100),2)
+    if use_wh>0:
+        r['usable_capacity_kwh']=round(use_wh/(d/100)/1000,3)
+        r['capacity_soh_pct']=round(r['usable_capacity_kwh']/nameplate_kwh*100,1)
+    r['status']='measured'
+    r['reason']='Measured from %d samples over %s s during %s, with the state of charge moving %.2f %% (%s %% to %s %%).'%(
+        r['used_samples'],r['span_s'],r['direction'],d,r['soc_start'],r['soc_end'])
+    return r
+
+def field_stats(samples,keys):
+    out={k:{'observed':False,'last':None,'min':None,'max':None,'samples':0} for k in keys}
+    for s in samples or []:
+        sig=(s or {}).get('signals') or {}
+        for k in keys:
+            v=sig.get(k)
+            if not v or not v.get('fresh'):continue
+            e=out[k];e['observed']=True;e['samples']+=1;e['last']=v.get('value')
+            n=_num(v.get('value'))
+            if n is not None:
+                e['min']=n if e['min'] is None else min(e['min'],n)
+                e['max']=n if e['max'] is None else max(e['max'],n)
+    return out
+
+def charger_health(samples,snapshot=None,test=None):
+    """Charger behaviour. This is an optional guided test, separate from the main
+    inspection: a charger that was never connected is "not tested", never a failure,
+    and it has no bearing on the battery health result."""
+    rows=samples or []
+    if test and test.get('started_ms'):
+        lo=test['started_ms'];hi=test.get('stopped_ms')
+        rows=[s_ for s_ in rows if s_.get('epoch_ms',0)>=lo and (hi is None or s_.get('epoch_ms',0)<=hi)]
+    f=field_stats(rows,CHARGER_FIELDS)
+    connected=any(((s_ or {}).get('signals') or {}).get('charger_connected',{}).get('fresh') and
+                  bool(s_['signals']['charger_connected'].get('value')) for s_ in rows)
+    delivering=(f['charger_output_current']['max'] or 0)>0.1
+    performed=bool(test and test.get('started_ms'))
+    status=('not_tested' if not performed else
+            'charging_observed' if delivering else
+            'connected_not_charging' if connected else 'no_output_observed')
+    label={'not_tested':'Not tested','charging_observed':'Charging observed',
+           'connected_not_charging':'Connected, no output','no_output_observed':'No charging observed'}[status]
+    dur=None
+    if performed and test.get('stopped_ms'):
+        dur=round((test['stopped_ms']-test['started_ms'])/1000,1)
+    r={'tested':performed,'status':status,'outcome_label':label,
+       'test_started_ms':(test or {}).get('started_ms'),'test_stopped_ms':(test or {}).get('stopped_ms'),
+       'test_duration_s':dur,'samples_in_window':len(rows),
+       'charging_observed':delivering,'connector_seen_connected':connected,
+       'peak_output_power_w':f['charger_power_w']['max'],'peak_output_current_a':f['charger_output_current']['max'],
+       'peak_output_voltage_v':f['charger_output_voltage']['max'],'input_voltage_v':_num(f['charger_input_voltage']['last']),
+       'handshake_observed':any(f[k]['observed'] for k in ['charger_mode','charger_uid','charger_ack_nack','charger_fw_version']),
+       'stop_command_seen':f['charger_stop']['last'] if f['charger_stop']['observed'] else None,
+       'nack_reason_seen':f['charger_nack_reason']['last'] if f['charger_nack_reason']['observed'] else None,
+       'affects_battery_result':False,'fields':f,'notes':[]}
+    if not performed:
+        r['notes'].append('The optional charger test was not performed, so charger behaviour is not assessed. '
+                          'This does not count against the battery result.')
+        if connected or delivering:
+            r['notes'].append('Charger activity was nonetheless seen on the bus during the inspection; '
+                              'the figures below are incidental observations.')
+    elif not connected:
+        r['notes'].append('No charger connection was reported on the bus during the test window.')
+    elif not delivering:
+        r['notes'].append('A charger connection was reported but no output current was observed.')
+    if performed and not r['handshake_observed']:
+        r['notes'].append('No charger handshake frames (0x190, 0x420-0x422, 0x460) were received.')
+    r['notes'].append('Charger fields are reference interpretations of the V6 map and are not a charger conformance test.')
+    return r
+
+def fault_summary(samples,snapshot=None):
+    """Manufacturer fault bits across the whole session, not only the closing snapshot."""
+    bits=0;seen=False;first={};last={}
+    for s in samples or []:
+        fb=((s or {}).get('signals') or {}).get('fault_bits')
+        if not fb or not fb.get('fresh'):continue
+        seen=True
+        v=int(_num(fb.get('value')) or 0);bits|=v
+        for i in range(len(FAULT_LABELS)):
+            if v&(1<<i):
+                first.setdefault(i,s['epoch_ms']);last[i]=s['epoch_ms']
+    snap=(snapshot or {}).get('fault_bits')
+    if snap and snap.get('fresh'):
+        sb=_num(snap.get('value'))
+        if sb is not None:seen=True;bits|=int(sb)
+    active=[{**x,'first_seen_ms':first.get(x['bit']),'last_seen_ms':last.get(x['bit'])} for x in (fault_list(bits) or [])]
+    return {'status':'not_observed' if not seen else ('faults_reported' if active else 'no_faults_reported'),
+            'frame_received':seen,'fault_bits':bits if seen else None,'active_count':len(active),'active':active,
+            'labels_source':'V6 reference fault list; labels require vehicle-specific validation.',
+            'note':'' if seen else 'Fault frame 0x104 was not received, so no fault state could be read.'}
+
+def identity_summary(snapshot=None):
+    snapshot=snapshot or {}
+    out={k:(snapshot[k]['value'] if snapshot.get(k,{}).get('fresh') else None) for k in IDENTITY_FIELDS}
+    out['note']='Identifiers are read from the bus and may differ from the registration document.'
+    return out
+
+
+# === Charge level and state of health estimation ============================
+# Mirrors the estimators in esp32/VoltCheckESP32/web/engine.mjs; keep the two in
+# step. Every output carries the basis it was computed from and is omitted when
+# the recording cannot support it.
+
+OCV_CURVE=[(3.30,0),(3.50,5),(3.60,10),(3.70,20),(3.75,30),(3.79,40),
+           (3.82,50),(3.87,60),(3.95,70),(4.00,80),(4.10,90),(4.15,95),(4.20,100)]
+REST_CURRENT_A=1.0
+IR_MIN_STEP_A=5.0
+IR_MAX_STEP_S=2.0
+IMBALANCE_BANDS=[(10,'tight'),(25,'normal'),(50,'watch'),(float('inf'),'attention')]
+
+def soc_from_ocv(cell_v):
+    if cell_v is None or not math.isfinite(cell_v):return None
+    if cell_v<=OCV_CURVE[0][0]:return 0
+    if cell_v>=OCV_CURVE[-1][0]:return 100
+    for (v0,s0),(v1,s1) in zip(OCV_CURVE,OCV_CURVE[1:]):
+        if cell_v<=v1:return round(s0+(cell_v-v0)/(v1-v0)*(s1-s0),1)
+    return None
+
+def _fresh(sig):
+    if not sig or not sig.get('fresh'):return None
+    return _num(sig.get('value'))
+
+def _cells(sigs,prefix):
+    out=[]
+    for i in range(1,15):
+        v=_fresh((sigs or {}).get(prefix+str(i)))
+        if v is not None:out.append(v)
+    return out
+
+def series_count(snapshot=None):
+    snapshot=snapshot or {}
+    cells=_cells(snapshot,'cell');pack=_fresh(snapshot.get('voltage'))
+    if cells:
+        mean=sum(cells)/len(cells)
+        if pack and mean>2.5:
+            n=round(pack/mean)
+            if 4<=n<=32:
+                return {'count':n,'basis':'pack voltage divided by the mean fresh cell voltage','channels':len(cells)}
+        return {'count':len(cells),'basis':'number of fresh cell channels','channels':len(cells)}
+    return {'count':None,'basis':'no fresh cell channels','channels':0}
+
+def estimate_charge(samples,snapshot=None,nameplate_kwh=2.9):
+    snapshot=snapshot or {}
+    r={'method':'resting open-circuit voltage, cross-checked against coulomb counting and the BMS figure',
+       'series':series_count(snapshot),'rest_threshold_a':REST_CURRENT_A,
+       'ocv':{'status':'unavailable','cell_v':None,'soc_pct':None,'samples_at_rest':0,'reason':''},
+       'coulomb':{'status':'unavailable','soc_pct':None,'ah_moved':None,'reason':''},
+       'bms':{'soc_pct':_fresh(snapshot.get('soc')),'soe_pct':_fresh(snapshot.get('soe'))},
+       'agreement':None,'best_estimate_pct':None,'best_estimate_basis':None,
+       'usable_energy_remaining_wh':None,
+       'limits':'The open-circuit curve is a generic 4.2 V cell reference, not a curve measured for this pack. '
+                'Treat the result as a cross-check on the BMS figure.'}
+    rows=[s for s in (samples or []) if s and s.get('signals')]
+    rest=[s for s in rows if (_fresh(s['signals'].get('current')) is not None
+                              and abs(_fresh(s['signals'].get('current')))<=REST_CURRENT_A)]
+    r['ocv']['samples_at_rest']=len(rest)
+    snap_cells=_cells(snapshot,'cell');n=r['series']['count'];cell_v=None
+    if len(snap_cells)>=8:cell_v=sum(snap_cells)/len(snap_cells)
+    elif n and _fresh(snapshot.get('voltage')):cell_v=_fresh(snapshot['voltage'])/n
+    cur=_fresh(snapshot.get('current'))
+    at_rest=cur is not None and abs(cur)<=REST_CURRENT_A
+    if cell_v is None:
+        r['ocv']['reason']='No fresh cell channels or pack voltage to derive a cell voltage from.'
+    elif not at_rest:
+        r['ocv']['reason']=('The pack was not at rest at the end of the recording (%s A); open-circuit voltage '
+                            'needs |current| below %s A.'%(cur,REST_CURRENT_A))
+    else:
+        r['ocv'].update(cell_v=round(cell_v,4),soc_pct=soc_from_ocv(cell_v),status='estimated',
+                        reason='Mean of %d fresh cell channels at %s A.'%(len(snap_cells),cur))
+    pts=sorted(((s['epoch_ms'],_fresh(s['signals'].get('current'))) for s in rows
+                if _fresh(s['signals'].get('current')) is not None),key=lambda x:x[0])
+    if len(pts)>=2:
+        ah=0.0
+        for a,b in zip(pts,pts[1:]):
+            dt=(b[0]-a[0])/1000
+            if 0<dt<=CAPACITY_MAX_GAP_S:ah+=(a[1]+b[1])/2*dt/3600
+        r['coulomb'].update(ah_moved=round(ah,3),status='reference_only',
+            reason='Charge moved during the recording. Converting this to a charge level needs a known pack '
+                   'capacity in Ah, which requires a completed capacity measurement.')
+    else:
+        r['coulomb']['reason']='Fewer than two samples with a fresh current reading.'
+    if r['ocv']['soc_pct'] is not None and r['bms']['soc_pct'] is not None:
+        d=round(r['ocv']['soc_pct']-r['bms']['soc_pct'],1)
+        r['agreement']={'difference_pct':d,'abs_difference_pct':abs(d),
+            'verdict':'consistent' if abs(d)<=5 else ('minor divergence' if abs(d)<=10 else 'significant divergence'),
+            'note':('The BMS figure and the open-circuit estimate disagree by more than 10 points. '
+                    'Check the cell voltages and re-read after a longer rest.') if abs(d)>10 else ''}
+    r['ekf']=estimate_charge_ekf(samples,snapshot,nameplate_kwh,estimate_resistance(samples))
+    r['best_estimate_pct']=r['ekf']['soc_pct'] if r['ekf']['soc_pct'] is not None else (
+        r['ocv']['soc_pct'] if r['ocv']['soc_pct'] is not None else r['bms']['soc_pct'])
+    r['best_estimate_basis']=('EKF (2nd-order RC model)' if r['ekf']['soc_pct'] is not None
+        else ('resting open-circuit voltage' if r['ocv']['soc_pct'] is not None
+              else ('BMS-reported value' if r['bms']['soc_pct'] is not None else None)))
+    if r['best_estimate_pct'] is not None and nameplate_kwh:
+        r['usable_energy_remaining_wh']=round(nameplate_kwh*1000*r['best_estimate_pct']/100)
+    return r
