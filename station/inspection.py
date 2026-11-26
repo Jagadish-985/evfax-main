@@ -578,3 +578,196 @@ def estimate_charge(samples,snapshot=None,nameplate_kwh=2.9):
     if r['best_estimate_pct'] is not None and nameplate_kwh:
         r['usable_energy_remaining_wh']=round(nameplate_kwh*1000*r['best_estimate_pct']/100)
     return r
+
+def estimate_resistance(samples):
+    r={'status':'not_measurable','median_mohm':None,'samples_used':0,'largest_step_a':0,
+       'voltage_quantum_mv':None,'min_step_a':IR_MIN_STEP_A,'reason':'',
+       'method':'median of dV/dI across current steps of at least %s A, discharge negative'%IR_MIN_STEP_A}
+    pts=sorted(((s['epoch_ms'],_fresh(s['signals'].get('current')),_fresh(s['signals'].get('voltage')))
+                for s in (samples or []) if s and s.get('signals')
+                and _fresh(s['signals'].get('current')) is not None
+                and _fresh(s['signals'].get('voltage')) is not None),key=lambda x:x[0])
+    if len(pts)<2:
+        r['reason']='Fewer than two samples carried fresh current and voltage.';return r
+    # The channel's resolution, measured only while the current is steady. Taking it
+    # from the load steps themselves would set the noise floor above the very signal
+    # the measurement depends on, and reject every usable step.
+    quiet=[abs(b[2]-a[2]) for a,b in zip(pts,pts[1:])
+           if abs(b[1]-a[1])<IR_MIN_STEP_A and abs(b[2]-a[2])>1e-9]
+    quantum=min(quiet) if quiet else None
+    r['voltage_quantum_mv']=round(quantum*1000,1) if quantum is not None else None
+    ok=[]
+    for a,b in zip(pts,pts[1:]):
+        dt=(b[0]-a[0])/1000;di=b[1]-a[1];dv=b[2]-a[2]
+        r['largest_step_a']=max(r['largest_step_a'],abs(di))
+        if dt<=0 or dt>IR_MAX_STEP_S:continue
+        if abs(di)<IR_MIN_STEP_A:continue
+        if quantum is not None and abs(dv)<quantum*3:continue
+        R=dv/di*1000
+        if 0<R<1000:ok.append(R)   # a negative or absurd value is noise, not a measurement
+    r['samples_used']=len(ok);r['largest_step_a']=round(r['largest_step_a'],3)
+    if not ok:
+        r['reason']=(('Current steps of at least %s A were seen, but none produced a usable voltage response.'%IR_MIN_STEP_A)
+            if r['largest_step_a']>=IR_MIN_STEP_A else
+            'No current step of at least %s A was recorded; the largest was %s A'%(IR_MIN_STEP_A,r['largest_step_a'])
+            +(', and the voltage channel resolves to %s mV'%r['voltage_quantum_mv'] if r['voltage_quantum_mv'] else '')
+            +'. Internal resistance needs a load step, such as accelerating from rest while recording.')
+        return r
+    ok.sort()
+    r['median_mohm']=round(ok[len(ok)//2],1);r['status']='estimated'
+    r['reason']='Median of %d qualifying current steps.'%len(ok)
+    return r
+
+def assess_health(samples,snapshot=None,capacity=None,nameplate_kwh=2.9):
+    snapshot=snapshot or {}
+    cells=_cells(snapshot,'cell');cell_soh=_cells(snapshot,'cell_soh')
+    temps=[v for v in (_fresh(snapshot.get('temp'+str(i))) for i in range(1,6)) if v is not None]
+    spread=(max(cells)-min(cells))*1000 if len(cells)>=2 else None
+    band=None
+    if spread is not None:
+        for limit,name in IMBALANCE_BANDS:
+            if spread<limit:band=name;break
+    resistance=estimate_resistance(samples)
+    ind=[]
+    if capacity and capacity.get('status')=='measured' and capacity.get('capacity_soh_pct') is not None:
+        ind.append({'id':'capacity','label':'Usable capacity against nameplate','weight':'primary',
+            'value':'%s %%'%capacity['capacity_soh_pct'],
+            'verdict':'within normal service range' if capacity['capacity_soh_pct']>=80 else 'below the usual replacement threshold',
+            'basis':'measured this inspection'})
+    else:
+        ind.append({'id':'capacity','label':'Usable capacity against nameplate','weight':'primary','value':None,
+            'verdict':'not measured','basis':(capacity or {}).get('reason') or 'no capacity measurement in this recording'})
+    ind.append({'id':'resistance','label':'Pack internal resistance','weight':'primary',
+        'value':('%s mOhm'%resistance['median_mohm']) if resistance['median_mohm'] is not None else None,
+        'verdict':'measured, no new-pack baseline to compare against' if resistance['status']=='estimated' else 'not measurable',
+        'basis':resistance['reason']})
+    ind.append({'id':'imbalance','label':'Cell voltage spread','weight':'screening',
+        'value':('%s mV across %d channels'%(round(spread,1),len(cells))) if spread is not None else None,
+        'verdict':{'tight':'tight','normal':'normal','watch':'wider than typical, worth rechecking',
+                   'attention':'wide, needs attention'}.get(band,'not assessed'),
+        'basis':'resting cell channels at the end of the recording' if spread is not None else 'fewer than two fresh cell channels'})
+    ind.append({'id':'bms_soh','label':'BMS-reported state of health','weight':'reported',
+        'value':('%s %%'%_fresh(snapshot.get('bms_soh'))) if _fresh(snapshot.get('bms_soh')) is not None else None,
+        'verdict':'vehicle-reported, not independently verified',
+        'basis':('%d per-cell channels, %g-%g %%'%(len(cell_soh),min(cell_soh),max(cell_soh))) if cell_soh else 'pack-level channel only'})
+    ind.append({'id':'temperature','label':'Battery temperature spread','weight':'screening',
+        'value':('%s °C across %d channels'%(round(max(temps)-min(temps),1),len(temps))) if len(temps)>=2 else None,
+        'verdict':('even' if (max(temps)-min(temps))<=5 else 'uneven, recheck under load') if len(temps)>=2 else 'not assessed',
+        'basis':'temperature channels at the end of the recording' if temps else 'no fresh temperature channels'})
+    measured=[x for x in ind if x['value'] is not None]
+    primary=[x for x in ind if x['weight']=='primary' and x['value'] is not None]
+    concerns=[x for x in ind if 'attention' in (x['verdict'] or '') or 'below the usual' in (x['verdict'] or '')]
+    # Confidence is how many of the two primary measurements (capacity, internal
+    # resistance) actually completed this inspection - 0, 1 or 2 - independent of
+    # which grade that produced. A concern found from screening alone is still
+    # reported at low confidence: grade says what was found, confidence says how
+    # much was actually measured to find it. Mirrors engine.mjs; keep in step.
+    primary_total=sum(1 for x in ind if x['weight']=='primary')
+    confidence='high' if len(primary)>=primary_total else ('moderate' if len(primary)==1 else 'low')
+    confidence_basis=('%d of %d primary measurements completed (usable capacity, internal resistance)'%(len(primary),primary_total)
+                      +(': '+', '.join(x['label'].lower() for x in primary) if primary else ''))
+    if concerns:
+        grade='attention'
+        summary='One or more indicators need attention: '+', '.join(c['label'].lower() for c in concerns)+'.'
+    elif primary:
+        grade='no_degradation_indicators'
+        summary='No degradation indicator exceeded its threshold on the measurements this inspection could take.'
+    else:
+        grade='insufficient_evidence'
+        summary=('Neither usable capacity nor internal resistance could be measured, so overall health was not '
+                 'established. The screening indicators below are consistent with a pack in service but cannot '
+                 'establish its condition.')
+    missing=[]
+    if not any(x['id']=='capacity' for x in primary):
+        missing.append('a capacity measurement: ride or charge until the state of charge has moved at least %d %% while recording'%CAPACITY_MIN_DELTA_SOC)
+    if not any(x['id']=='resistance' for x in primary):
+        missing.append('a load step of at least %s A while recording, for internal resistance'%IR_MIN_STEP_A)
+    return {'grade':grade,'confidence':confidence,'confidence_basis':confidence_basis,'summary':summary,'indicators':ind,
+            'measured_count':len(measured),'series':series_count(snapshot),'resistance':resistance,
+            'cell_spread_mv':round(spread,1) if spread is not None else None,'imbalance_band':band,
+            'to_raise_confidence':missing,
+            'limits':'Screening indicators cannot replace a capacity or resistance measurement. Thresholds are '
+                     'general service-screening values, not manufacturer limits. No single health percentage is '
+                     'reported unless it was measured.'}
+
+def sort_photos(photos):
+    order=[s['id'] for s in PHOTO_SLOTS]
+    rank=lambda i:order.index(i) if i in order else len(order)
+    return sorted(photos or [],key=lambda p:(rank(p.get('slot')),p.get('captured_ms') or 0))
+
+
+# === EKF-based state of charge (second-order RC equivalent circuit model) ===
+# Mirrors estimateChargeEKF in esp32/VoltCheckESP32/web/engine.mjs; keep in step.
+EKF_PARAMS={'R1':0.010,'C1':1500,'R2':0.020,'C2':15000,'R0_fallback_ohm':0.040,
+            'q_soc':1e-6,'q_v1':1e-7,'q_v2':1e-7,'r_meas':0.0009,'min_samples':3}
+
+def cell_ocv(soc_pct):
+    c=OCV_CURVE;s=max(0,min(100,soc_pct))
+    for (v0,s0),(v1,s1) in zip(c,c[1:]):
+        if s<=s1:return v0+(s-s0)/(s1-s0)*(v1-v0)
+    return c[-1][0]
+
+def cell_ocv_slope(soc_pct):
+    c=OCV_CURVE;s=max(0.01,min(99.99,soc_pct))
+    for (v0,s0),(v1,s1) in zip(c,c[1:]):
+        if s<=s1:return (v1-v0)/(s1-s0)
+    return (c[-1][0]-c[-2][0])/(c[-1][1]-c[-2][1])
+
+def _m3mul(A,B):
+    return [[sum(A[i][k]*B[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+def _m3t(A):
+    return [[A[j][i] for j in range(3)] for i in range(3)]
+
+def estimate_charge_ekf(samples,snapshot=None,nameplate_kwh=2.9,resistance_estimate=None):
+    snapshot=snapshot or {}
+    series=series_count(snapshot)['count'] or 14
+    nominal_pack_v=cell_ocv(50)*series
+    qn_ah=max(0.1,(nameplate_kwh*1000)/nominal_pack_v)
+    measured_r0=(resistance_estimate['median_mohm']/1000 if resistance_estimate
+                 and resistance_estimate.get('status')=='estimated' else None)
+    r0=measured_r0 if measured_r0 is not None else EKF_PARAMS['R0_fallback_ohm']
+    R1,C1,R2,C2=EKF_PARAMS['R1'],EKF_PARAMS['C1'],EKF_PARAMS['R2'],EKF_PARAMS['C2']
+    q_soc,q_v1,q_v2,r_meas=EKF_PARAMS['q_soc'],EKF_PARAMS['q_v1'],EKF_PARAMS['q_v2'],EKF_PARAMS['r_meas']
+    pts=sorted(((s['epoch_ms'],_fresh(s['signals'].get('current')),_fresh(s['signals'].get('voltage')),
+                 _fresh(s['signals'].get('soc')))
+                for s in (samples or []) if s and s.get('signals')
+                and _fresh(s['signals'].get('current')) is not None
+                and _fresh(s['signals'].get('voltage')) is not None),key=lambda x:x[0])
+    r={'status':'unavailable','soc_pct':None,'soc_stddev_pct':None,'samples_used':len(pts),
+       'series_cells':series,'nameplate_ah':round(qn_ah,2),
+       'r0_mohm_used':round(r0*1000,1),
+       'r0_source':'measured this inspection (load step)' if measured_r0 is not None else 'generic default, not identified for this pack',
+       'method':'Extended Kalman Filter, second-order RC equivalent circuit model','reason':'',
+       'limits':'R1/C1/R2/C2 are generic Li-ion polarization defaults. Only R0 can be data-derived, and only when a '
+                'real load step occurred. The filter is most certain near the samples it was given.'}
+    if len(pts)<EKF_PARAMS['min_samples']:
+        r['reason']='Fewer than %d samples carried fresh current and voltage.'%EKF_PARAMS['min_samples'];return r
+    soc0=pts[0][3] if pts[0][3] is not None else 50
+    x=[soc0,0.0,0.0]
+    P=[[25,0,0],[0,0.01,0],[0,0,0.01]]
+    Q=[[q_soc,0,0],[0,q_v1,0],[0,0,q_v2]]
+    for (t0,i0,v0,_),(t1,i1,v1,_) in zip(pts,pts[1:]):
+        dt=(t1-t0)/1000
+        if dt<=0 or dt>CAPACITY_MAX_GAP_S*4:continue
+        I=i1;idis=-I
+        a1=math.exp(-dt/(R1*C1));a2=math.exp(-dt/(R2*C2))
+        xp=[x[0]-(I*dt)/(3600*qn_ah)*100, x[1]*a1+idis*R1*(1-a1), x[2]*a2+idis*R2*(1-a2)]
+        F=[[1,0,0],[0,a1,0],[0,0,a2]]
+        FP=_m3mul(F,P);FPFt=_m3mul(FP,_m3t(F))
+        Pp=[[FPFt[i][j]+Q[i][j] for j in range(3)] for i in range(3)]
+        hx=series*cell_ocv(xp[0])-xp[1]-xp[2]+I*r0
+        H=[series*cell_ocv_slope(xp[0]),-1,-1]
+        PHt=[Pp[i][0]*H[0]+Pp[i][1]*H[1]+Pp[i][2]*H[2] for i in range(3)]
+        S=H[0]*PHt[0]+H[1]*PHt[1]+H[2]*PHt[2]+r_meas
+        K=[v/S for v in PHt]
+        y=v1-hx
+        x=[xp[0]+K[0]*y,xp[1]+K[1]*y,xp[2]+K[2]*y]
+        x[0]=max(0,min(100,x[0]))
+        KH=[[K[i]*H[j] for j in range(3)] for i in range(3)]
+        ImKH=[[(1 if i==j else 0)-KH[i][j] for j in range(3)] for i in range(3)]
+        P=_m3mul(ImKH,Pp)
+    r['status']='estimated';r['soc_pct']=round(x[0],1)
+    r['soc_stddev_pct']=round(math.sqrt(max(0,P[0][0])),2)
+    r['v1_v']=round(x[1],3);r['v2_v']=round(x[2],3)
+    r['reason']='Converged over %d samples spanning the recording; R0 %s.'%(len(pts),r['r0_source'])
+    return r
