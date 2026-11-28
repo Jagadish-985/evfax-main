@@ -133,3 +133,36 @@ explicit confirmation either way.
 Guided capture needs a secure context. The localhost station qualifies. The ESP32 serves
 plain HTTP on 192.168.4.1, where the browser blocks camera access for the same reason it
 blocks geolocation, so that build falls back to the file picker, which on a phone still
+opens the camera app.
+
+The engine is 6.9 MB and is fetched by `station/fetch-ocr.py` into
+`station/dist/vendor/ocr/`, which is git-ignored. It cannot ship on the ESP32: the
+application partition has about 1 MB free once the website is embedded.
+
+## Charge level and health estimation
+
+Two estimators were added that do not simply repeat the BMS.
+
+**Charge level** uses the resting open-circuit voltage. The series count is derived from
+the pack voltage divided by the mean fresh cell voltage rather than assumed (14 here).
+A generic 4.2 V cell OCV curve maps mean cell voltage to charge. On this session:
+4.0614 V per cell gives 86.1 %, against the BMS figure of 87.5 % - a 1.4 point
+agreement from an independent route. Under load the open-circuit route refuses and the
+report falls back to the BMS value, labelled as such.
+
+**Health** combines what was actually measurable. Usable capacity against nameplate and
+pack internal resistance are the primary indicators; cell spread, temperature spread and
+the BMS-reported figure are screening indicators recorded separately. No single health
+percentage is produced unless it was measured.
+
+Internal resistance needs a real load step. This session was parked: current moved only
+between -0.48 and -0.06 A while the voltage channel resolves to 10 mV, so every
+candidate step was dominated by rounding. The estimator requires a step of at least 5 A
+and a voltage change of at least three times the measured noise floor, and reports
+"not measurable" with the largest step seen. The noise floor is measured only from
+samples where the current is steady; measuring it from the load steps themselves would
+set the threshold above the signal and reject every usable step.
+
+The result for this session is therefore `insufficient_evidence` at low confidence, with
+a cell spread of 1.5 mV described as tight, and two named measurements that would raise
+it.
