@@ -29,3 +29,24 @@ def main():
     manifest = {}
     total = 0
     for name, url in FILES:
+        print(f'fetching {name} ... ', end='', flush=True)
+        try:
+            with urllib.request.urlopen(url, timeout=120) as r:
+                data = r.read()
+        except Exception as e:
+            print(f'FAILED: {e}')
+            print('\nNo files were installed. The VIN workflow still runs manually.')
+            return 1
+        (OUT / name).write_bytes(data)
+        digest = hashlib.sha256(data).hexdigest()
+        manifest[name] = {'url': url, 'bytes': len(data), 'sha256': digest}
+        total += len(data)
+        print(f'{len(data):,} bytes  sha256 {digest[:16]}...')
+    (OUT / 'manifest.json').write_text(json.dumps(manifest, indent=2))
+    print(f'\n{total:,} bytes installed in {OUT}')
+    print('Restart station.py. The VIN plate button will now read the number automatically;')
+    print('the technician still confirms it before anything is saved.')
+    return 0
+
+if __name__ == '__main__':
+    sys.exit(main())

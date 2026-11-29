@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Local resale station service; Python standard library; CAN receive only."""
+import argparse, base64, csv, io, json, sqlite3, threading, time, uuid, secrets, hashlib, zipfile, bisect
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.request import build_opener,ProxyHandler
+from urllib.parse import urlparse,parse_qs,unquote
+from inspection import (PROFILE,STEPS,Check,controls,decode_frame,PHOTO_SLOTS,BOARD_FIELDS,
+ warranty_status,estimate_capacity,charger_health,fault_summary,identity_summary,field_stats,photo_coverage,
+ set_learned_sources,estimate_charge,assess_health,sort_photos)
+
+FIELDS=['voltage','current','soc','odometer','mode','temp1','temp2','temp3','temp4','temp5','ambient','rpm','bms_soh','imbalance','delta_soc','balancing','charger_connected','range_display_km','display_fan','smart_eco','forced_eco','pdu_voltage','start_switch','kill_switch','storage_switch','indicator_center','seat_lock','charger_lock1','charger_lock2','nav_joystick']+['cell'+str(i) for i in range(1,15)]+['cell_soh'+str(i) for i in range(1,15)]+['cell_soc'+str(i) for i in range(1,15)]+['max_cell_soh','min_cell_soh','afe_die_temp','pack_current','eft_temp','eci_temp','sense_temp','derated_discharge_current','derated_charge_current','derated_regen_current','discharge_temp_limit','charge_cell_rule','charge_cmd_rate_limited','charge_post_quantizer','soe','soc_ekf','max_soc','min_soc_est','min_v1_est','min_v2_est','charger_output_voltage','charger_output_current','charger_input_voltage','charger_power_w','charger_fan1','charger_fan2','motor_current','motor_temp','controller_temp','throttle_output','throttle1','throttle3','humidity','bms_hw_version','bms_firmware','body_firmware','gateway_firmware','motor_firmware','battery_id','module_uptime_raw','imu_roll','imu_pitch','imu_yaw','imu_orientation','fault_bits','faults_seen','vin_can','scooter_id','bms_uptime_raw','imu_accel_x','imu_accel_y','imu_accel_z','park_assist_a','park_assist_b','board_temp_ref_v','vref2','vref3','mosfet_power_v','afe_vreg','charger_mode','charger_uid','charger_ack_nack','charger_nack_reason','charger_fw_version','charger_current_reference','charger_docv','charger_stop','charger_soc_limit','motor_mcu_temp','motor_controller_rpm','tc_rpm','diagnostic_frame']+['fault_active_'+str(i) for i in range(22)]
+
+def canonical(obj):return json.dumps(obj,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()
+def csvdata(rows,keys):
+    f=io.StringIO(newline='');w=csv.DictWriter(f,fieldnames=keys,extrasaction='ignore');w.writeheader();w.writerows(rows);return f.getvalue()
+
+class Station:
+    def __init__(self,root,esp,run=True):
+        root.mkdir(parents=True,exist_ok=True);self.db=sqlite3.connect(root/'station.sqlite3',check_same_thread=False)
+        self.db.execute('pragma journal_mode=WAL');self.db.execute('pragma synchronous=FULL')
+        self.db.executescript('''create table if not exists sessions(id text primary key,intake text,state text,report text);
+        create table if not exists frames(session text,boot integer,seq integer,payload text,primary key(session,boot,seq));
+        create table if not exists samples(session text,payload text);
+        create table if not exists events(session text,payload text);
+        create table if not exists fixes(session text,payload text);
+        create table if not exists photos(id integer primary key autoincrement,session text,slot text,filename text,
+          mime text,bytes integer,sha256 text,captured_ms real,data blob);''')
+        self.db.execute("update sessions set state='interrupted' where state='recording'");self.db.commit()
+        self.lock=threading.RLock();self.active=None;self.check=None;self.check_logged=False;self.results={};self.phase='stationary'
+        self.latest={};self.boot=None;self.cursor=0;self.now_us=0;self.synced=0;self.mid=0;self.rtt=0;self.connected=False;self.error='Waiting for ESP32'
+        self.count=0;self.lost=0;self.counters={};self.raw_by_id={};self.charger_test=None;self.learned={};self.esp=esp;self.opener=build_opener(ProxyHandler({}));self.token=secrets.token_urlsafe(24)
+        if run:threading.Thread(target=self.worker,daemon=True).start()
+    def event(self,kind,**kw):
+        if self.active:self.db.execute('insert into events values(?,?)',(self.active,json.dumps({'type':kind,'epoch_ms':time.time()*1000,**kw})))
+    def feed(self,boot,f,wall):
+        if self.active:
+            self.db.execute('insert or ignore into frames values(?,?,?,?)',(self.active,boot,f['seq'],json.dumps(f)))
+            if self.check:self.check.observe(boot,f,wall)
+        if f['ext'] or f['rtr']:return
+        if f['id'] in self.raw_by_id or len(self.raw_by_id)<512:
+            prev=self.raw_by_id.get(f['id'])
+            self.raw_by_id[f['id']]={'data':list(f['data'][:f['dlc']]),'dlc':f['dlc'],'t':f['t'],
+                                     'count':(prev['count']+1) if prev else 1}
+        vals=decode_frame(f['id'],f['data'])
+        for k,v in vals.items():self.latest[k]={'value':v,'t':f['t'],'seq':f['seq'],'boot':boot}
+    def snapshot(self):
+        now=self.now_us+max(0,time.monotonic()-self.synced)*1e6
+        vals={}
+        for k,v in self.latest.items():
+            age=max(0,(now-v['t'])/1000);vals[k]={'value':v['value'],'age_ms':round(age),'fresh':self.connected and age<=1500}
+        return vals
+    def poll(self):
+        start=time.time()*1000
+        with self.opener.open(self.esp+'/frames?since='+str(self.cursor),timeout=2) as r:j=json.loads(r.read(150000))
+        end=time.time()*1000
+        if not all(k in j for k in ['boot','now_us','next','cursor','frames','lost','missed','overrun','bus_errors']):raise ValueError('Wrong ESP32 firmware; install StationBridge')
+        with self.lock:
+            if self.boot is not None and j['boot']!=self.boot:
+                self.event('esp_restart');self.latest={}
+                if self.check:self.check.fail('ESP32 restarted; retry this check')
+                # Discard old cursor once; subsequent request starts at current head.
+                self.cursor=j['next'];self.boot=j['boot'];self.db.commit();return
+            self.boot=j['boot'];self.now_us=j['now_us'];self.synced=time.monotonic();self.mid=(start+end)/2;self.rtt=end-start;self.connected=True;self.error=''
+            self.counters={k:j[k] for k in ['missed','overrun','bus_errors']}
+            if j['lost']:
+                self.lost+=j['lost'];self.event('transport_gap',frames=j['lost'])
+            for a in j['frames']:
+                if len(a)<6:raise ValueError('Invalid frame')
+                f={'seq':a[0],'t':a[1],'id':a[2],'ext':bool(a[3]),'rtr':bool(a[4]),'dlc':a[5],'data':a[6:]}
+                self.feed(j['boot'],f,self.mid-(j['now_us']-f['t'])/1000)
+            self.cursor=j['cursor'];self.db.commit()
+    def worker(self):
+        next_sample=time.monotonic()
+        while True:
+            try:self.poll()
+            except Exception as e:
+                with self.lock:self.db.rollback();self.connected=False;self.error=str(e)
+            with self.lock:
+                if self.check:
+                    self.check.tick()
+                    if self.check.status!='running' and not self.check_logged:
+                        self.event('check_result',result=self.check.result());self.check_logged=True;self.db.commit()
+                if self.active and time.monotonic()>=next_sample:
+                    snap={'epoch_ms':time.time()*1000,'esp_boot':self.boot,'capture_phase':self.phase,'signals':self.snapshot(),
+                          'counters':self.counters,'transport_lost_total':self.lost,'http_round_trip_ms':self.rtt,'connected':self.connected}
+                    self.db.execute('insert into samples values(?,?)',(self.active,json.dumps(snap)));self.db.commit();self.count+=1
+                    next_sample=time.monotonic()+.1
+            time.sleep(.05)
+    def intake(self,data):
+        with self.lock:
+            if self.active:raise ValueError('Finish the current inspection before starting another')
+            if data.get('profile_id')!=PROFILE['id']:raise ValueError('Live diagnostics are not mapped for this vehicle')
+            for k in ['owner_name','registration','technician','station']:
+                if not str(data.get(k,'')).strip():raise ValueError('Complete '+k.replace('_',' '))
+            if not data.get('consent'):raise ValueError('Record owner consent first')
+            sid='VC-'+time.strftime('%Y%m%d')+'-'+uuid.uuid4().hex[:8].upper()
+            data.update(session_id=sid,started_ms=time.time()*1000,profile=PROFILE,initial_counters=self.counters.copy(),initial_transport_lost=self.lost)
+            self.db.execute('insert into sessions values(?,?,?,null)',(sid,json.dumps(data),'recording'));self.db.commit()
+            self.active=sid;self.results={};self.check=None;self.phase='stationary';self.count=0;self.charger_test=None;self.event('intake');self.db.commit();return sid
+    def begin(self,step_id):
+        with self.lock:
+            if not self.active:raise ValueError('Start an inspection first')
+            if not self.connected:raise ValueError('Connect the ESP32 before a live check')
+            step=next((s for s in STEPS if s['id']==step_id),None)
+            if not step:raise ValueError('Unknown check')
+            if self.check and self.check.status=='running':raise ValueError('Complete or skip the current check')
+            if self.check:self.results[self.check.step['id']]=self.check.result()
+            self.check=Check(step,self.boot,max(-1,self.cursor-1),after_us=int(self.now_us+max(0,time.monotonic()-self.synced)*1e6));self.check_logged=False;self.event('check_started',step_id=step_id);self.db.commit()
+    def skip(self,step_id,reason):
+        with self.lock:
+            if not self.active:raise ValueError('No inspection active')
+            if not reason.strip():raise ValueError('A reason is required')
+            step=next(s for s in STEPS if s['id']==step_id)
+            if self.check and self.check.status=='running' and self.check.step['id']!=step_id:raise ValueError('Finish the active check first')
+            self.results[step_id]={'id':step_id,'title':step['title'],'signal':step['signal'],'status':'not_observed','phase':'done','reason':reason,'evidence':[]}
+            if self.check and self.check.step['id']==step_id:self.check=None
+            self.event('check_skipped',step_id=step_id,reason=reason);self.db.commit()
+    def all_results(self):
+        out=self.results.copy()
+        if self.check:out[self.check.step['id']]=self.check.result()
+        return out
+    def finish(self,manual,notes):
+        with self.lock:
+            if not self.active:raise ValueError('No active inspection')
+            results=self.all_results()
+            if any(results.get(s['id'],{}).get('status') not in ('observed','not_observed') for s in STEPS):raise ValueError('Attempt each check or record why it was not observed')
+            for k in ['tyres','brakes','lights','battery_casing','wiring']:
+                if manual.get(k) not in ['acceptable','attention','not_inspected']:raise ValueError('Complete manual inspection field '+k)
+            sid=self.active;intake=json.loads(self.db.execute('select intake from sessions where id=?',(sid,)).fetchone()[0])
+            snap=self.snapshot()
+            missing=[k for k in ['voltage','current','soc','odometer'] if not snap.get(k,{}).get('fresh',False)]
+            deltas={k:self.counters.get(k,0)-intake.get('initial_counters',{}).get(k,0) for k in ['missed','overrun','bus_errors']}
