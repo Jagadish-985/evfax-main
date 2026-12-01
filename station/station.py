@@ -131,3 +131,117 @@ class Station:
             snap=self.snapshot()
             missing=[k for k in ['voltage','current','soc','odometer'] if not snap.get(k,{}).get('fresh',False)]
             deltas={k:self.counters.get(k,0)-intake.get('initial_counters',{}).get(k,0) for k in ['missed','overrun','bus_errors']}
+            gaps=self.lost-intake.get('initial_transport_lost',0)
+            samples=[json.loads(x) for x, in self.db.execute('select payload from samples where session=?',(sid,))]
+            photos=sort_photos([{k:v for k,v in p.items() if k not in ('key','data_b64')} for p in self.photos(sid,with_data=False)])
+            coverage=photo_coverage(photos)
+            capacity=estimate_capacity(samples,PROFILE.get('nameplate_kwh',2.9))
+            odo=snap.get('odometer',{});warranty=warranty_status(intake,odo.get('value') if odo.get('fresh') else None)
+            faults=fault_summary(samples,snap);charger=charger_health(samples,snap,self.charger_test)
+            identity=identity_summary(snap);board=field_stats(samples,BOARD_FIELDS)
+            charge=estimate_charge(samples,snap,PROFILE.get('nameplate_kwh',2.9))
+            health=assess_health(samples,snap,capacity,PROFILE.get('nameplate_kwh',2.9))
+            report={'quality':{'missing_or_stale_essential_signals':missing,'can_counter_increases':deltas,'transport_gaps':gaps,
+                               'active_fault_count':faults['active_count'],'fault_frame_received':faults['frame_received'],
+                               'capacity_status':capacity['status'],'charger_tested':charger['tested'],'health_grade':health['grade'],
+                               'health_confidence':health['confidence'],'charge_estimate_basis':charge['best_estimate_basis'],
+                               'learned_signal_positions':sorted(self.learned),
+                               'key_photo_coverage':coverage['complete_key_coverage'],
+                               'key_photos_missing':coverage['key_missing']},
+                    'battery_capacity':capacity,'battery_warranty':warranty,'faults':faults,'charger_health':charger,
+                    'identity':identity,'bms_board_diagnostics':board,'charge_level':charge,'battery_health':health,
+                    'photos':photos,'photo_coverage':coverage,'schema':'voltcheck-inspection-v1','session_id':sid,'intake':intake,'finished_ms':time.time()*1000,
+                    'checks':list(results.values()),'manual':manual,'technician_notes':notes,'snapshot':snap,'samples':self.count,
+                    'can_counters_final':self.counters.copy(),'transport_lost_total_final':self.lost,
+                    'status':'observations_complete' if all(r['status']=='observed' for r in results.values()) and all(v=='acceptable' for v in manual.values()) and not missing and not gaps and not any(deltas.values()) and faults['active_count']==0 else 'attention_or_incomplete',
+                    'scope':'Reference-decoded CAN switch observations and technician checks only. No OEM approval, battery capacity certification or roadworthiness certification.',
+                    'range':{'city_km':None,'highway_km':None,'mixed_km':None,'reason':'No validated range model attached. Stationary checks do not establish riding consumption.'}}
+            # Freeze evidence and digest at finalization, then retain original samples separately.
+            report['evidence_payload_json']=canonical(report).decode()
+            report['evidence_sha256']=hashlib.sha256(report['evidence_payload_json'].encode()).hexdigest()
+            self.event('finalized',evidence_sha256=report['evidence_sha256'])
+            self.db.execute('update sessions set state=?,report=? where id=?',('finalized',json.dumps(report),sid));self.db.commit();self.active=None;self.check=None
+            return report
+    def add_photo(self,slot,data,captured_ms=None,mime='image/jpeg'):
+        with self.lock:
+            if not self.active:raise ValueError('Start an inspection first')
+            if not any(x['id']==slot for x in PHOTO_SLOTS):raise ValueError('Unknown photo slot')
+            if not data:raise ValueError('Empty image')
+            if len(data)>8*1024*1024:raise ValueError('Image is larger than 8 MB after downscaling')
+            captured_ms=float(captured_ms or time.time()*1000)
+            filename=f'{slot}-{int(captured_ms)}.jpg'
+            digest=hashlib.sha256(data).hexdigest()
+            self.db.execute('delete from photos where session=? and slot=?',(self.active,slot))
+            self.db.execute('insert into photos(session,slot,filename,mime,bytes,sha256,captured_ms,data) values(?,?,?,?,?,?,?,?)',
+                            (self.active,slot,filename,mime,len(data),digest,captured_ms,data))
+            self.event('photo_captured',slot=slot,filename=filename,sha256=digest,bytes=len(data))
+            self.db.commit()
+            return {'ok':True,'slot':slot,'filename':filename,'sha256':digest,'bytes':len(data)}
+    def photos(self,sid,with_data=True):
+        rows=self.db.execute('select id,slot,filename,mime,bytes,sha256,captured_ms,data from photos where session=? order by slot,captured_ms',(sid,)).fetchall()
+        out=[]
+        for pid,slot,fn,mime,size,digest,cms,blob in rows:
+            rec={'key':pid,'slot':slot,'filename':fn,'mime':mime,'bytes':size,'sha256':digest,'captured_ms':cms}
+            if with_data:rec['data_b64']=base64.b64encode(blob).decode()
+            out.append(rec)
+        return out
+    def remove_photo(self,key):
+        with self.lock:
+            if not self.active:raise ValueError('Start an inspection first')
+            row=self.db.execute('select slot,filename,sha256 from photos where id=? and session=?',(key,self.active)).fetchone()
+            if not row:raise ValueError('Photograph not found')
+            self.db.execute('delete from photos where id=?',(key,))
+            self.event('photo_removed',slot=row[0],filename=row[1],sha256=row[2]);self.db.commit()
+            return {'ok':True}
+    def raw(self):
+        with self.lock:
+            now=self.now_us+max(0,time.monotonic()-self.synced)*1e6
+            return {'connected':self.connected,'captured_ms':time.time()*1000,
+                    'ids':{str(k):{'data':v['data'],'dlc':v['dlc'],'count':v['count'],
+                                   'age_ms':round(max(0,(now-v['t'])/1000))} for k,v in self.raw_by_id.items()}}
+    def report(self,sid):
+        row=self.db.execute('select report from sessions where id=?',(sid,)).fetchone()
+        if not row or not row[0]:raise ValueError('Finalized report not found')
+        return json.loads(row[0])
+    def status(self):
+        with self.lock:
+            if self.check:self.check.tick()
+            rows=[{'id':x,'state':s,'registration':json.loads(i).get('registration',''),'owner':json.loads(i).get('owner_name','')} for x,s,i in self.db.execute('select id,state,intake from sessions order by rowid desc limit 50')]
+            intake=json.loads(self.db.execute('select intake from sessions where id=?',(self.active,)).fetchone()[0]) if self.active else None
+            return {'intake':intake,'local_service':True,'connected':self.connected,'error':self.error,'active':self.active,'profile':PROFILE,'steps':STEPS,
+                    'signals':self.snapshot(),'checks':self.all_results(),'phase':self.phase,'charger_test':self.charger_test,'learned':self.learned,'samples':self.count,'counters':self.counters,'lost':self.lost,'sessions':rows}
+    def export(self,sid):
+        with self.lock:
+            row=self.db.execute('select intake,state,report from sessions where id=?',(sid,)).fetchone()
+            if not row:raise ValueError('Unknown inspection')
+            intake=self.db.execute('select intake,state,report from sessions where id=?',(sid,)).fetchone()
+            if not row:raise ValueError('Unknown inspection')
+            intake=json.loads(row[0]);fixes=[json.loads(p) for p, in self.db.execute('select payload from fixes where session=?',(sid,))];fixes.sort(key=lambda g:g['fix_ms']);times=[g['fix_ms'] for g in fixes]
+            samples=[json.loads(p) for p, in self.db.execute('select payload from samples where session=?',(sid,))]
+            rows=[]
+            for s in samples:
+                d={'session_id':sid,'timestamp_ms':s['epoch_ms'],'esp_boot':s['esp_boot'],'capture_phase':s['capture_phase'],
+                   'route_type':intake.get('route_type','mixed'),'carried_load_kg':intake.get('carried_load_kg',''),'http_round_trip_ms':s['http_round_trip_ms'],
+                   'transport_lost_cumulative':s['transport_lost_total'],**{'can_'+k:v for k,v in s['counters'].items()}}
+                rename={'voltage':'pack_voltage_v','current':'pack_current_a','soc':'soc_pct','odometer':'odometer_km','mode':'drive_mode_code','ambient':'ambient_temp_c','rpm':'motor_rpm','range_display_km':'bms_display_range_km','pdu_voltage':'pdu_voltage_v','charger_output_voltage':'charger_output_voltage_v','charger_output_current':'charger_output_current_a','charger_input_voltage':'charger_input_voltage_v','charger_power_w':'charger_output_power_w','motor_current':'motor_current_a','motor_temp':'motor_temperature_c','controller_temp':'controller_temperature_c','ambient':'ambient_temp_c',**{'temp'+str(i):'battery_temp_'+str(i)+'_c' for i in range(1,6)}}
+                for k in FIELDS:
+                    v=s['signals'].get(k);d[rename.get(k,k)]=v['value'] if v else '';d[k+'_age_ms']=v['age_ms'] if v else '';d[k+'_fresh']=int(v['fresh']) if v else 0
+                d['essential_fresh']=int(all(s['signals'].get(k,{}).get('fresh',False) for k in ['voltage','current','soc','odometer']))
+                d.update(gps_latitude='',gps_longitude='',gps_speed_kmh='',gps_accuracy_m='',gps_fix_ms='',gps_offset_ms='')
+                ix=bisect.bisect_left(times,s['epoch_ms']);near=[fixes[i] for i in (ix-1,ix) if 0<=i<len(fixes)]
+                g=min(near,key=lambda x:abs(x['fix_ms']-s['epoch_ms'])) if near else None
+                if g and abs(g['fix_ms']-s['epoch_ms'])<=2000 and g['accuracy_m']<=50:
+                    d.update(gps_latitude=g['latitude'],gps_longitude=g['longitude'],gps_speed_kmh=g.get('speed_kmh'),gps_accuracy_m=g['accuracy_m'],gps_fix_ms=g['fix_ms'],gps_offset_ms=g['fix_ms']-s['epoch_ms'])
+                rows.append(d)
+            buf=io.BytesIO()
+            with zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED) as z:
+                pics=sort_photos(self.photos(sid,with_data=False))
+                for pic in pics:
+                    blob=self.db.execute('select data from photos where id=?',(pic['key'],)).fetchone()[0]
+                    z.writestr('photos/'+pic['filename'],blob)
+                z.writestr('photos.json',json.dumps([{k:v for k,v in p.items() if k!='key'} for p in pics],indent=2))
+                z.writestr('intake.json',json.dumps(intake,indent=2));z.writestr('report.json',row[2] or '{}')
+                z.writestr('telemetry.csv',csvdata(rows,list(rows[0]) if rows else ['session_id']))
+                z.writestr('range_training.csv',csvdata([r for r in rows if r['capture_phase']=='road'],list(rows[0]) if rows else ['session_id']))
+                raw=[{'boot':b,**json.loads(p)} for b,p in self.db.execute('select boot,payload from frames where session=? order by rowid',(sid,))]
+                z.writestr('raw_can.jsonl','\n'.join(json.dumps(r) for r in raw));z.writestr('gps.json',json.dumps(fixes))
