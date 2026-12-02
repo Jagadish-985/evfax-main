@@ -145,3 +145,55 @@ just assumed it looked right from the code):
 > condition."
 
 Added two independent estimators (`estimateCharge`/`estimate_charge`,
+`assessHealth`/`assess_health`), not a repeat of the BMS's own numbers:
+
+- **Series count is derived**, not assumed — pack voltage ÷ mean fresh cell voltage,
+  sanity-checked against a plausible cell count (resolved to 14S on the real vehicle).
+- **Charge level** from resting open-circuit voltage against a generic cell OCV curve,
+  only when the pack is actually at rest (`|current| ≤ 1 A`); otherwise it explicitly
+  refuses and falls back to the BMS figure, labelled as such. Cross-checked against the
+  BMS with an agreement verdict (consistent / minor divergence / significant divergence).
+  On the real capture: **86.1% independently vs. 87.5% BMS-reported — "consistent"**.
+- **Internal resistance** from `dV/dI` across real current steps (≥5 A, response above
+  the measured noise floor — measured only from steady samples, not from the load steps
+  themselves, which would set the threshold above the signal it's trying to measure).
+  Correctly reports "not measurable" on a parked vehicle (current only moved
+  −0.48…−0.06 A against a 10 mV voltage quantum on this capture).
+- **Overall health** combines capacity-vs-nameplate and internal resistance as *primary*
+  indicators, with cell-voltage spread, temperature spread and BMS-reported SoH as
+  *screening* indicators kept separate. **No health percentage is ever invented** —
+  grade is `insufficient_evidence` / `no_degradation_indicators` / `attention`, and the
+  report names exactly which additional measurement would raise confidence.
+- **Confidence** is how many of the two primary measurements actually completed (0/1/2 →
+  low/moderate/high) — this fix corrected a real inconsistency: the first version gave a
+  different confidence for the identical case of "one primary measurement" depending on
+  which grade branch it fell into. A test now pins that scenario so it can't regress, and
+  the PDF prints the confidence basis in plain words.
+
+Both are wired into the report JSON, a new "Battery analysis" PDF page, and the on-screen
+report (which previously lacked a charge/health section entirely — added for parity with
+the PDF).
+
+## 6. VIN plate: automatic reading
+
+Tried the shipped OCR pipeline (Tesseract, fetched separately — see below) against your
+actual plate photo as supplied: best confidence **30%**, no usable result. The plate is
+laser-etched grey-on-black, photographed rotated and off-angle — a framing problem, not
+an engine problem.
+
+Built **guided capture**: a live camera preview with an alignment frame ("fit the number
+inside this box"), a torch toggle when the device supports it, and OCR run only on the
+framed crop at full sensor resolution. Verified by rendering the real VIN
+(`MYHACADB7SBK51629`) sharp and framed exactly as the guide would capture it: **read
+exactly, 92% confidence** — same engine, ten times the pixels per character once framed
+correctly. Falls back to the file picker when no camera is available, and to manual entry
+when OCR can't resolve a number; nothing is ever saved without an explicit confirm.
+
+OCR (Tesseract + language data, ~6.9 MB) is fetched on demand via
+`station/fetch-ocr.py` into `station/dist/vendor/ocr/` (git-ignored) — **station only**.
+The ESP32's application partition has ~1 MB free once the website is embedded, nowhere
+near enough; that build keeps the manual-entry/file-picker path with no OCR.
+
+Guided capture itself needs a **secure context** (camera API restriction), so it works on
+the localhost station but not on the ESP32's plain-HTTP `192.168.4.1` address, which
+falls back to the file picker (still opens the phone's camera app, just without the
