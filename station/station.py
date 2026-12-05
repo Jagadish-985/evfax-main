@@ -245,3 +245,135 @@ class Station:
                 z.writestr('range_training.csv',csvdata([r for r in rows if r['capture_phase']=='road'],list(rows[0]) if rows else ['session_id']))
                 raw=[{'boot':b,**json.loads(p)} for b,p in self.db.execute('select boot,payload from frames where session=? order by rowid',(sid,))]
                 z.writestr('raw_can.jsonl','\n'.join(json.dumps(r) for r in raw));z.writestr('gps.json',json.dumps(fixes))
+                events=[json.loads(p) for p, in self.db.execute('select payload from events where session=?',(sid,))];z.writestr('events.json',json.dumps(events,indent=2))
+                z.writestr('DATA-NOTES.txt','Photographs in photos/ are operator-captured JPEGs downscaled in the browser; photos.json lists each file with its SHA-256, and report.json repeats those hashes so the report covers them. Battery warranty terms in report.json were typed from the owner paperwork and are not verified with the manufacturer. Usable capacity, when present, is coulomb counting between two BMS-reported SoC values and depends on BMS current scaling; it is not an OEM capacity test and is reported separately from BMS-reported SoH. Fault labels and charger fields are V6 reference interpretations requiring vehicle-specific validation. Reference formulas; verify scaling and current polarity. No measured energy/range labels are invented. Only road-phase rows are in range_training.csv. No road phase means an empty training CSV. All telemetry, including stationary data, is retained separately. GPS is optional and accuracy-filtered. Inspect freshness, errors and gaps before training. Owner details are in intake/report, not the training CSV.')
+            return buf.getvalue()
+
+    # Separate, smaller exports for when the full bundle is not what is needed.
+    # Each reuses export()'s already-tested output and just re-packages part of
+    # it, so there is no second copy of the row-building logic to keep in step.
+    def export_photos(self,sid):
+        z=zipfile.ZipFile(io.BytesIO(self.export(sid)))
+        names=[n for n in z.namelist() if n.startswith('photos/') or n=='photos.json']
+        if not any(n.startswith('photos/') for n in names):raise ValueError('No photographs recorded for this inspection')
+        buf=io.BytesIO()
+        with zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED) as out:
+            for n in names:out.writestr(n,z.read(n))
+        return buf.getvalue()
+    def export_telemetry_csv(self,sid):
+        z=zipfile.ZipFile(io.BytesIO(self.export(sid)))
+        data=z.read('telemetry.csv')
+        if data.count(b'\n')<=1:raise ValueError('No telemetry samples recorded for this inspection')
+        return data
+    def export_raw_can(self,sid):
+        z=zipfile.ZipFile(io.BytesIO(self.export(sid)))
+        data=z.read('raw_can.jsonl')
+        if not data.strip():raise ValueError('No raw CAN frames recorded for this inspection')
+        return data
+
+def serve(station,port):
+    root=Path(__file__).with_name('dist')
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*args):pass
+        def send(self,data,status=200,ctype='application/json',filename=None):
+            if not isinstance(data,bytes):data=json.dumps(data).encode()
+            self.send_response(status);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff')
+            if filename:self.send_header('Content-Disposition','attachment; filename="'+filename+'"')
+            self.end_headers();self.wfile.write(data)
+        def valid_host(self):return self.headers.get('Host') in ('127.0.0.1:'+str(port),'localhost:'+str(port))
+        def do_GET(self):
+            if not self.valid_host():return self.send({'error':'Use localhost'},403)
+            try:
+                if self.path=='/api/status':return self.send(station.status())
+                if self.path.startswith('/api/report/'):
+                    with station.lock:return self.send(station.report(self.path.split('/')[-1]))
+                if self.path.startswith('/api/export/photos/'):
+                    sid=self.path.split('/')[-1];return self.send(station.export_photos(sid),ctype='application/zip',filename=sid+'-photos.zip')
+                if self.path.startswith('/api/export/telemetry/'):
+                    sid=self.path.split('/')[-1];return self.send(station.export_telemetry_csv(sid),ctype='text/csv',filename=sid+'-telemetry.csv')
+                if self.path.startswith('/api/export/raw/'):
+                    sid=self.path.split('/')[-1];return self.send(station.export_raw_can(sid),ctype='application/x-ndjson',filename=sid+'-raw_can.jsonl')
+                if self.path.startswith('/api/export/'):
+                    sid=self.path.split('/')[-1];return self.send(station.export(sid),ctype='application/zip',filename=sid+'.zip')
+                if self.path=='/api/token':return self.send({'token':station.token})
+                if self.path=='/api/raw':return self.send(station.raw())
+                if self.path.startswith('/api/photos/'):
+                    sid=unquote(self.path.split('/')[-1])
+                    with station.lock:return self.send({'slots':PHOTO_SLOTS,'photos':station.photos(sid)})
+                files={'/':'index.html','/app.js':'app.js','/images/rizta-grey.png':'images/rizta-grey.png','/certificate.mjs':'certificate.mjs','/engine.mjs':'engine.mjs','/vendor/jspdf.umd.min.js':'vendor/jspdf.umd.min.js','/vendor/qrcode.js':'vendor/qrcode.js','/fonts/Montserrat-Regular.ttf':'fonts/Montserrat-Regular.ttf','/fonts/DM-Sans.ttf':'fonts/DM-Sans.ttf','/fonts/Montserrat-Bold.ttf':'fonts/Montserrat-Bold.ttf','/styles.css':'styles.css','/profiles.json':'profiles.json','/certificate-sample.pdf':'certificate-sample.pdf','/START-HERE.md':'START-HERE.md','/catalogue/ather-catalogue.json':'catalogue/ather-catalogue.json','/catalogue/ather-variants.csv':'catalogue/ather-variants.csv','/catalogue/ather-specifications.csv':'catalogue/ather-specifications.csv','/catalogue/source-issues.json':'catalogue/source-issues.json','/catalogue/README.md':'catalogue/README.md','/catalogue/AtherCatalogue-2026-11-06.zip':'catalogue/AtherCatalogue-2026-11-06.zip','/VoltCheck-Station.zip':'VoltCheck-Station.zip'}
+                files.update({f'/images/{name}':f'images/{name}' for name in ['rizta-s.webp','rizta-z.webp','450s.webp','450x.webp','450-apex.webp','konarc.webp','sources.json']})
+                if self.path.startswith('/vendor/ocr/'):
+                    f=(root/'vendor'/'ocr'/Path(self.path).name)
+                    if not f.is_file() or '..' in self.path:return self.send({'error':'OCR engine not installed'},404)
+                    ct=('text/javascript' if f.suffix=='.js' else 'application/json' if f.suffix=='.json'
+                        else 'application/octet-stream')
+                    return self.send(f.read_bytes(),ctype=ct)
+                if self.path=='/api/ocr-available':
+                    return self.send({'available':(root/'vendor'/'ocr'/'tesseract.min.js').is_file()})
+                if self.path not in files:return self.send({'error':'Not found'},404)
+                p=root/files[self.path];ctype='text/html; charset=utf-8' if p.suffix=='.html' else 'text/javascript' if p.suffix in ['.js','.mjs'] else 'text/css' if p.suffix=='.css' else 'application/json' if p.suffix=='.json' else 'image/webp' if p.suffix=='.webp' else 'image/png' if p.suffix=='.png' else 'font/ttf' if p.suffix=='.ttf' else 'application/pdf' if p.suffix=='.pdf' else 'application/zip' if p.suffix=='.zip' else 'text/plain'
+                return self.send(p.read_bytes(),ctype=ctype)
+            except Exception as e:return self.send({'error':str(e)},400)
+        def do_POST(self):
+            if not self.valid_host() or self.headers.get('X-Station-Token')!=station.token:return self.send({'error':'Invalid station session'},403)
+            try:
+                n=int(self.headers.get('Content-Length',0))
+                if self.path.startswith('/api/photo?'):
+                    if n<1 or n>12*1024*1024:raise ValueError('Invalid image size')
+                    q=parse_qs(urlparse(self.path).query)
+                    body=self.rfile.read(n)
+                    return self.send(station.add_photo(q.get('slot',[''])[0],body,
+                                                       float(q.get('captured_ms',[0])[0]) or None))
+                if n<1 or n>20000:raise ValueError('Invalid request size')
+                x=json.loads(self.rfile.read(n));path=self.path
+                if path=='/api/intake':return self.send({'id':station.intake(x)})
+                if path=='/api/check':station.begin(x['id'])
+                elif path=='/api/skip':station.skip(x['id'],str(x.get('reason','')))
+                elif path=='/api/phase':
+                    if x.get('phase') not in ['stationary','road']:raise ValueError('Invalid recording phase')
+                    with station.lock:
+                        if not station.active:raise ValueError('Start inspection first')
+                        station.phase=x['phase'];station.event('phase',phase=x['phase']);station.db.commit()
+                elif path=='/api/gps':
+                    import math
+                    for k in ['fix_ms','latitude','longitude','accuracy_m']:
+                        if type(x.get(k)) not in (int,float) or not math.isfinite(x[k]):raise ValueError('Invalid GPS fix')
+                    if not(-90<=x['latitude']<=90 and -180<=x['longitude']<=180 and x['accuracy_m']>=0):raise ValueError('Invalid GPS fix')
+                    for k in ['speed_kmh','altitude_m']:
+                        if x.get(k) is not None and (type(x[k]) not in (int,float) or not math.isfinite(x[k])):raise ValueError('Invalid GPS field')
+                    with station.lock:
+                        if station.active:station.db.execute('insert into fixes values(?,?)',(station.active,json.dumps(x)));station.db.commit()
+                elif path=='/api/charger-test':
+                    with station.lock:
+                        if not station.active:raise ValueError('Start an inspection first')
+                        a=x.get('action')
+                        if a=='start':station.charger_test={'started_ms':time.time()*1000,'stopped_ms':None}
+                        elif a=='stop':
+                            if not (station.charger_test or {}).get('started_ms'):raise ValueError('The charger test was not started')
+                            station.charger_test={**station.charger_test,'stopped_ms':time.time()*1000}
+                        elif a=='clear':station.charger_test=None
+                        else:raise ValueError('Unknown charger-test action')
+                        station.event('charger_test',action=a);station.db.commit()
+                        return self.send({'ok':True,'charger_test':station.charger_test})
+                elif path=='/api/learn-signal':
+                    with station.lock:
+                        sig=str(x.get('signal') or '');src=x.get('source') or {}
+                        if not sig:raise ValueError('Name the control')
+                        for k in ('can_id','byte','bit'):
+                            if not isinstance(src.get(k),int):raise ValueError('A learned position needs a CAN id, byte and bit')
+                        if not(0<=src['byte']<=7 and 0<=src['bit']<=7):raise ValueError('Byte and bit must be 0-7')
+                        station.learned={**station.learned,sig:[{'can_id':src['can_id'],'byte':src['byte'],'bit':src['bit']}]}
+                        set_learned_sources(station.learned)
+                        station.event('signal_learned',signal=sig,source=src);station.db.commit()
+                        return self.send({'ok':True,'learned':station.learned})
+                elif path=='/api/photo/delete':return self.send(station.remove_photo(int(x['key'])))
+                elif path=='/api/finalize':return self.send(station.finish(x['manual'],str(x.get('notes',''))))
+                else:return self.send({'error':'Not found'},404)
+                return self.send({'ok':True})
+            except Exception as e:return self.send({'error':str(e)},400)
+    print(f'Open station website: http://127.0.0.1:{port}/',flush=True)
+    ThreadingHTTPServer(('127.0.0.1',port),Handler).serve_forever()
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser();p.add_argument('--esp',default='http://192.168.4.1');p.add_argument('--port',type=int,default=8765);p.add_argument('--data-dir',type=Path,default=Path(__file__).with_name('records'));a=p.parse_args()
+    serve(Station(a.data_dir,a.esp),a.port)
