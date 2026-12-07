@@ -197,3 +197,30 @@ near enough; that build keeps the manual-entry/file-picker path with no OCR.
 Guided capture itself needs a **secure context** (camera API restriction), so it works on
 the localhost station but not on the ESP32's plain-HTTP `192.168.4.1` address, which
 falls back to the file picker (still opens the phone's camera app, just without the
+alignment frame).
+
+## 7. Current status
+
+- **Firmware flashed and verified** on `/dev/cu.usbserial-0001`: boots clean
+  (`CAN receiver: ready`, ~150 KB free heap, no resets), hash-verified on write. This is
+  the **current** build — every item above is on the board now.
+- **79 tests pass** (42 JavaScript, 37 Python) across both deployments, including the
+  permanent real-session regression fixture.
+- Both deployments' shared files (`engine.mjs`/`certificate.mjs` and their Python
+  equivalents) are byte-for-byte or logic-for-logic in sync; the station bundle
+  (`VoltCheck-Station.zip`) is regenerated.
+- `docs/CAN-FINDINGS-VC-20261220-Q7P4LY43.md` has the full bit-level analysis;
+  `docs/sample-report-VC-20261220-Q7P4LY43.pdf` is the current PDF regenerated from the
+  real session data, safe to open and check directly.
+
+## 8. What's still unverified
+
+- The signal sources confirmed against this capture (the `0x103` indicator/horn
+  positions) come from **one vehicle on one day** — treated as corroborating evidence,
+  always reported by name, never silently assumed to generalize.
+- Charge-level, health and capacity estimators are validated mathematically against real
+  captured data, but not yet exercised through a live ride/charge session.
+- VIN guided capture has not been tried against a live camera on this vehicle's actual
+  plate — only against the supplied photo and a sharp synthetic render.
+- This is not a git repository, so there's no commit history backing any of this; the
+  working tree itself is the record.
