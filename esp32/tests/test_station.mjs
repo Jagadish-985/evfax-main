@@ -46,3 +46,38 @@ test('photographs count against the inspection size limit',async()=>{
  await assert.rejects(s.api('/api/photo',{slot:'front',bytes:jpeg(4096)}),/64 MB/);
 });
 
+test('report carries warranty, capacity, faults, charger health and photo coverage',async()=>{
+ const {s}=fixture();
+ const {id}=await s.api('/api/intake',{...intake,warranty_provider:'Ather',warranty_start:'2025-01-01',warranty_months:36,warranty_km:30000});
+ await s.api('/api/photo',{slot:'front',bytes:jpeg(32),captured_ms:1700000000000});
+ await skipAll(s);
+ const r=await s.api('/api/finalize',{manual:manualOk});
+ assert.equal(r.battery_warranty.provider,'Ather');
+ assert.equal(r.battery_warranty.terms_km,30000);
+ assert.equal(r.battery_capacity.status,'insufficient_data');
+ assert.equal(r.faults.status,'not_observed');
+ assert.equal(r.charger_health.status,'not_tested');
+ assert.equal(r.charger_health.affects_battery_result,false);
+ assert.equal(r.quality.charger_tested,false);
+ assert.equal(r.photos.length,1);
+ assert.equal(r.photos[0].sha256,sha256(jpeg(32)));
+ assert.equal(r.photo_coverage.complete_key_coverage,false);
+ assert.ok(r.photo_coverage.key_missing.includes('vin_plate'));
+ assert.equal(r.quality.key_photo_coverage,false);
+ assert.ok('identity' in r&&'bms_board_diagnostics' in r);
+ // the checksum must still cover the whole enriched report
+ assert.equal(r.evidence_sha256,sha256(r.evidence_payload_json));
+ assert.ok(r.evidence_payload_json.includes('battery_warranty'));
+});
+
+test('a reported fault keeps the report out of observations_complete',async()=>{
+ const {s,chunks}=fixture();const {id}=await s.api('/api/intake',{...intake});
+ chunks.push({session:id,kind:'batch',frames:[],events:[],samples:[{epoch_ms:1000,esp_boot:7,capture_phase:'stationary',
+  signals:{fault_bits:{value:1,age_ms:1,fresh:true},faults_seen:{value:true,age_ms:1,fresh:true},
+   voltage:{value:68,age_ms:1,fresh:true},current:{value:-1,age_ms:1,fresh:true},
+   soc:{value:70,age_ms:1,fresh:true},odometer:{value:100,age_ms:1,fresh:true}},
+  counters:{},transport_lost_total:0,http_round_trip_ms:1}]});
+ for(const step of STEPS)s.session.results[step.id]={id:step.id,status:'observed',phase:'done',evidence:[]};
+ s.latest={voltage:{value:68,t:s.now_us},current:{value:-1,t:s.now_us},soc:{value:70,t:s.now_us},odometer:{value:100,t:s.now_us}};
+ const r=await s.api('/api/finalize',{manual:manualOk});
+ assert.equal(r.faults.status,'faults_reported');
