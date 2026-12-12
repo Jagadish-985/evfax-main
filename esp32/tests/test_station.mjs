@@ -81,3 +81,26 @@ test('a reported fault keeps the report out of observations_complete',async()=>{
  s.latest={voltage:{value:68,t:s.now_us},current:{value:-1,t:s.now_us},soc:{value:70,t:s.now_us},odometer:{value:100,t:s.now_us}};
  const r=await s.api('/api/finalize',{manual:manualOk});
  assert.equal(r.faults.status,'faults_reported');
+ assert.equal(r.faults.active_count,1);
+ assert.equal(r.quality.active_fault_count,1);
+ assert.equal(r.status,'attention_or_incomplete','a live fault must not read as complete');
+});
+
+test('evidence ZIP carries the photographs and their manifest',async()=>{
+ const {s}=fixture();const {id}=await s.api('/api/intake',{...intake});
+ await s.api('/api/photo',{slot:'rear',bytes:jpeg(128),captured_ms:1700000000000});
+ const buf=new Uint8Array(await (await s.export(id)).arrayBuffer());
+ const text=new TextDecoder().decode(buf);
+ assert.ok(text.includes('photos/rear-1700000000000.jpg'),'photo entry missing from ZIP');
+ assert.ok(text.includes('photos.json'),'photo manifest missing from ZIP');
+ assert.ok(text.includes(sha256(jpeg(128))),'photo hash missing from manifest');
+});
+
+test('raw frame capture backs the on-vehicle signal mapping tool',async()=>{
+ const {s}=fixture();
+ s.rawById={0x102:{data:[1,0,0,0,8],dlc:8,t:s.now_us,count:4}};
+ const r=await s.api('/api/raw');
+ assert.deepEqual(r.ids['258'].data,[1,0,0,0,8]);
+ assert.equal(r.ids['258'].count,4);
+ assert.ok(r.ids['258'].age_ms>=0);
+});
