@@ -75,3 +75,51 @@ Localhost is a trustworthy browser origin, allowing Chrome to request GPS. The E
 
 Key/stand/brake/indicator/high-beam/horn mappings are from the reference source, not independently proven for all Rizta firmware versions. If a check never completes, open **Settings > Signal mapping check** before concluding the switch is faulty: record the resting state, operate and hold the control, then capture. It lists every CAN byte and bit that changed and whether this build already names it, so an unexpected mapping can be located on the vehicle instead of guessed. Unexpected mappings should still be recorded as not observed, not worked around with CAN commands. Throttle, propulsion, charger intervention and active fault requests are intentionally not part of this stationary sequence.
 
+## Certificate layout
+
+The certificate mirrors the supplied reference's Montserrat typography, A4 size, blue date/centre band, vehicle information, battery health gauge, warranty section, range table and cell-voltage chart. It uses VoltCheck/your centre identity, not Generational branding or issuer claims.
+
+The first two pages are the battery report. Page three is the diagnostic appendix, containing switch observations, manual findings, owner/technician details and quality information. Page four carries the warranty terms, the usable-capacity measurement, the manufacturer fault register and charger behaviour. Any photographs follow, four to a page, each with its SHA-256. The QR encodes assessment identity and its digest; it is an offline record fingerprint, NOT a live verification website or digital signature.
+
+A missing measurement stays Not assessed. Warranty terms are the owner's paperwork as typed in, and the report says so; they are not verified with the manufacturer. A BMS-reported SoH is labelled as such and is not a measured capacity test. No range model is attached, so city/highway/mixed/seasonal ranges are not populated with invented values.
+
+The downloadable layout sample has conspicuous SAMPLE/SYNTHETIC DATA labels. It is not an actual vehicle certificate.
+
+## CSV/evidence ZIP
+
+- photos/ and photos.json: operator photographs as JPEG, with slot, capture time, size and SHA-256. The same hashes appear in report.json, so the report digest covers the images.
+- report.json: finalized certificate data, embedded canonical payload and SHA-256 digest, including warranty terms, the usable-capacity result, the fault register, charger observations, bus identifiers and photo coverage.
+- intake.json: owner/station/vehicle metadata. Contains personal details; range_training.csv omits owner names/contact/registration.
+- raw_can.jsonl: original received CAN identifiers, sequence numbers, ESP boot, timestamps, standard/extended/remote flags, DLC and payload bytes.
+- telemetry.csv: decoded snapshots throughout the session, signal ages/freshness, CAN counters, phase and optional matched GPS.
+- range_training.csv: ROAD phase only. It is empty if no road recording was performed. No energy-consumption or range target is fabricated.
+- gps.json: original phone fixes with timestamps and reported accuracy.
+- events.json: inspection actions, phase changes, gaps and completed check evidence.
+- DATA-NOTES.txt: interpretation and quality restrictions.
+
+The intent is roughly 10 Hz snapshots when connected; actual timing is in CSV and may be slower during delayed network requests. Values update at the CAN message rate, which is not necessarily 10 Hz. Freshness uses 1500 ms; check per-signal ages, particularly odometer update rates, before training or integrating energy.
+
+Reference formulas: SoC 0x131 d4/d5 /100%; pack V 0x141 d0/d1 /100 V; signed pack I 0x135 d6/d7 /100 A; odometer 0x212 d0..d3 /1000 km; temperatures signed /100 C; cells 0x132..0x135 /10000 V. Verify current polarity, units and distance before creating energy labels.
+
+Software CAN timestamps are dequeue times, not hardware arrival times. Phone alignment uses HTTP timing estimates. GPS matches the nearest fix within 2 seconds with horizontal accuracy <=50 m; original fixes/accuracy are preserved and unavailable GPS speed stays blank. Repeated joined GPS fields are not separate fixes.
+
+The bridge has a 1024-frame RAM buffer and bounded HTTP batches. Network delays/high bus traffic may lose frames; losses and reception counters are retained. Zero reported loss is not proof of lossless acquisition. Counter changes are compared at finalization. ESP restart clears cached readings and invalidates an active transition check.
+
+## Usable capacity, faults and charger health
+
+The report gives a usable capacity only when the inspection observed charge moving. The station integrates BMS-reported pack current over the recording and divides by the state-of-charge change between the endpoints. It needs at least 60 seconds of fresh current and state of charge and at least a 5 % change; recorder gaps longer than 5 seconds are excluded rather than integrated across. Below those thresholds the report says **not measured** and gives the reason instead of printing a number that was never measured. The result depends on the BMS current scale and SoC accuracy, is not an OEM capacity test, and is reported separately from BMS-reported SoH.
+
+Fault frame 0x104 is decoded into the 22 reference fault labels, collected across the whole session rather than only the closing snapshot, with first and last seen times. A report with any active fault bit cannot read as observations complete. If 0x104 is never received the report says so rather than reporting zero faults.
+
+Charger fields (0x190, 0x201, 0x203, 0x206, 0x208, 0x420-0x422, 0x460) are summarised as peak output power, current and voltage, input voltage, handshake presence and any stop or NACK value. A charging session that never happened is reported as not observed, not as a pass. Plug the charger in during the inspection to exercise it.
+
+## Storage and recovery
+
+records/station.sqlite3 and its live SQLite WAL files hold local records. Export using the website while running; for a raw database backup, stop the service first and copy the entire records directory. The server listens on 127.0.0.1 only. No staff authentication or remote network exposure is configured.
+
+If station.py restarts during inspection, that session is marked interrupted; its recorded data remains exportable. A normal browser refresh can resume a still-running inspection from the same service. Manual inputs not yet finalized must be re-entered after a refresh. Do not start another inspection until the current one is finalized.
+
+## Verification and remaining limits
+
+Passed automated checks: initial+target state requirement, duplicate/stale/pre-prompt-frame rejection, missing-message timeout, restart handling, short-frame rejection, unsupported-profile blocking, incomplete-finalization blocking, signed current, report digest, raw export, and road-only training CSV.
+
