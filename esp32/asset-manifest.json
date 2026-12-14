@@ -75,3 +75,99 @@
     },
     {
       "path": "fonts/OFL-DM-Sans.txt",
+      "bytes": 4482,
+      "gzip_bytes": 2008,
+      "sha256": "9af36190332437f5ecd09974de43c1f7c77a310a996cdd8ceb25628b458840e1"
+    },
+    {
+      "path": "fonts/OFL.txt",
+      "bytes": 4400,
+      "gzip_bytes": 1964,
+      "sha256": "8b7141c03fa4f8d44e6345d5d4931709290f0f67875e452e95ac1fd3a027802e"
+    },
+    {
+      "path": "images/450-apex.webp",
+      "bytes": 37336,
+      "gzip_bytes": 36651,
+      "sha256": "f564485bbe69e2513483befc97d2a9e0f6795a27ffec462cd7175365a5e65571"
+    },
+    {
+      "path": "images/450s.webp",
+      "bytes": 32784,
+      "gzip_bytes": 32068,
+      "sha256": "abd442e2f354426f6c26d33bc5dffee911a46840eb7ad91a86bef92062db8d58"
+    },
+    {
+      "path": "images/450x.webp",
+      "bytes": 35196,
+      "gzip_bytes": 34486,
+      "sha256": "52ac9ed11d4cb291e2efc91c213b42167cecb08e52453b0ec0f60f507ba091e5"
+    },
+    {
+      "path": "images/konarc.webp",
+      "bytes": 33536,
+      "gzip_bytes": 33420,
+      "sha256": "bd9e8b7199f51e732e86549b583dd5c5c52ebddf13ffaebab48be245176d0e66"
+    },
+    {
+      "path": "images/rizta-grey.png",
+      "bytes": 221947,
+      "gzip_bytes": 220957,
+      "sha256": "a687f2eef2a99b7cb44a3d0d8e7cbc4de26ffedfb8c1b5889f17e1abb9b270a0"
+    },
+    {
+      "path": "images/rizta-s.webp",
+      "bytes": 26224,
+      "gzip_bytes": 25567,
+      "sha256": "ff2449aec5f52d3e65d6af3f204354758851cdfc966c152d8e0892504bde7802"
+    },
+    {
+      "path": "images/rizta-z.webp",
+      "bytes": 29082,
+      "gzip_bytes": 28423,
+      "sha256": "5f62822fd716839ed08a8fbed3394234801a33e70c39fd9a50c5b77f7bd701b5"
+    },
+    {
+      "path": "images/sources.json",
+      "bytes": 932,
+      "gzip_bytes": 222,
+      "sha256": "6c6afd7b5ac5a2a72a1cde3309a058ed9d527d065b0ce877fd43e631ae472d21"
+    },
+    {
+      "path": "index.html",
+      "bytes": 2744,
+      "gzip_bytes": 988,
+      "sha256": "1b886096f8fb02be2bee2ebd461378234be938cc314ece06934404b4812e005e"
+    },
+    {
+      "path": "profiles.json",
+      "bytes": 268,
+      "gzip_bytes": 190,
+      "sha256": "2866bc4aae3b0762dbf1de1f6c995a39ee46e26be5688ec874a6d5483827438e"
+    },
+    {
+      "path": "standalone.mjs",
+      "bytes": 24489,
+      "gzip_bytes": 7949,
+      "sha256": "2fe0f2458e2f18eebebacbecb9d3f501da34f2c6226a3dfbefdc15d4b5eeb081"
+    },
+    {
+      "path": "styles.css",
+      "bytes": 53980,
+      "gzip_bytes": 11916,
+      "sha256": "30f01e03dc81896e35e8a685861293a13c2ec4b0c50a0880702ab3f93bf00906"
+    },
+    {
+      "path": "vendor/jspdf.umd.min.js",
+      "bytes": 365730,
+      "gzip_bytes": 115578,
+      "sha256": "85ba2cc3ff858a20fa49fe6e457bec863ea40b55a9f3725e58a940e62f6f61a4"
+    },
+    {
+      "path": "vendor/qrcode.js",
+      "bytes": 56694,
+      "gzip_bytes": 11653,
+      "sha256": "18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780"
+    }
+  ]
+}
