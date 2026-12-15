@@ -123,3 +123,38 @@ If station.py restarts during inspection, that session is marked interrupted; it
 
 Passed automated checks: initial+target state requirement, duplicate/stale/pre-prompt-frame rejection, missing-message timeout, restart handling, short-frame rejection, unsupported-profile blocking, incomplete-finalization blocking, signed current, report digest, raw export, and road-only training CSV.
 
+The labelled demo was exercised through all nine checks, manual review and report creation in the browser. JSON import and browser PDF download were tested. The rendered sample PDF was inspected page by page. No live scooter, physical CAN passivity, ESP32 target compilation, Android GPS reception or sustained throughput test was possible here.
+
+Begin with a short stationary inspection on your own known vehicle before using this for resale decisions. Share the exported evidence ZIP for decoder and signal-quality review.
+
+## Bundled licenses
+
+Montserrat fonts: SIL Open Font License, included under dist/fonts/OFL.txt.
+jsPDF 2.5.2 and qrcode-generator 1.4.4: their license notices are retained in the bundled vendor files. Libraries/fonts are included locally so document generation works offline.
+
+## Manufacturer catalogue snapshot (6 November 2026)
+
+The Vehicle catalogue tab and intake model/battery selectors now read the saved Ather public catalogue. It contains 7 model/trim names, 12 coded specification records and 3 separately labelled announcement records. The master JSON retains all 1,296 captured specification slots (1,077 non-null values), sources and unresolved issues. The downloadable catalogue archive also contains 13,510 overlapping city-price snapshot rows from four official pages.
+
+Current sources label the larger Rizta/450 pack 3.5 kWh, whereas older official documents use 3.7 kWh. These are not silently merged. Rizta 123 km records combine 2.7/2.9 kWh under one code. Konarc Z and Konarc S 200 km claims have no inferred battery mapping. Confirm the inspected vehicle's actual model year, invoice and identification label.
+
+The generic Rizta 2.9 kWh existing CAN reference is retained separately in the selector. Other exact trim/battery catalogue entries remain catalogue-only until a diagnostic profile is assigned and validated. The catalogue does not authorize a new CAN mapping, populate a measured battery capacity, establish remaining warranty or generate ML range predictions.
+
+Download master JSON, variant/specification CSVs or the complete reference archive from the catalogue tab. The same files live in dist/catalogue/. Treat prices and specifications as a dated reference; retrieve current manufacturer terms before relying on a current commercial offer.
+
+## Website typography and styling
+
+The station UI follows Ather's visual language: floating white navigation, neutral surfaces, black pill buttons, restrained dividers, larger medium-weight headings and generous spacing. The original inspection workflow, catalogue, CSV exports and certificate generation remain intact.
+
+Ather's website uses Neurial Grotesk. The station bundles open-licensed DM Sans as a similar visual alternative; it does not redistribute Ather's commercial font files or use Ather's logo. DM Sans is available offline under its bundled SIL Open Font License at dist/fonts/OFL-DM-Sans.txt. An appropriately licensed Neurial Grotesk webfont can be substituted later. The certificate PDF continues using the separate Montserrat layout matched to the supplied report.
+
+The mobile navigation menu, form layout, catalogue scrolling and font loading were checked in a 390 px viewport, with no page-level horizontal overflow observed.
+
+## Interface assets
+The station uses bundled DM Sans under the included OFL licence. Rizta reference image: https://media.atherenergy.com/Grey-Mono.png (Ather).
+
+## Station interface
+The interface follows the supplied Ather app references: charcoal cards, large readings, blue signal panels, green actions and mobile bottom navigation. PDF certificate styling is independent of the app theme.
+
+## Vehicle images
+Official Ather model reference images are bundled locally for Rizta S/Z, 450S/X/Apex. Battery options share their model image. Konarc S/Z use the explicitly labelled Konarc family reference. Asset URLs are recorded in dist/images/sources.json. The mobile catalogue uses cards; motion respects reduced-motion preferences.
