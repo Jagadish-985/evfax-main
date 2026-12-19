@@ -328,3 +328,96 @@ class ChargeAndHealth(unittest.TestCase):
   self.assertEqual(loaded['ekf']['status'],'estimated')
   self.assertEqual(loaded['best_estimate_basis'],'EKF (2nd-order RC model)')
  def test_divergent_bms_is_flagged(self):
+  c=estimate_charge(IDLE,{**REAL_SNAP,'soc':{'value':40,'fresh':True}},2.9)
+  self.assertEqual(c['agreement']['verdict'],'significant divergence')
+  self.assertIn('disagree',c['agreement']['note'])
+  self.assertEqual(c['best_estimate_basis'],'EKF (2nd-order RC model)')
+ def test_resistance_refuses_parked_measures_load_step(self):
+  r=estimate_resistance(IDLE)
+  self.assertEqual(r['status'],'not_measurable');self.assertIsNone(r['median_mohm'])
+  self.assertIn('at least 5',r['reason'])
+  step=[{'epoch_ms':1000,'signals':snap_of(current=0,voltage=58.0)},
+        {'epoch_ms':1500,'signals':snap_of(current=-40,voltage=56.8)},
+        {'epoch_ms':2000,'signals':snap_of(current=0,voltage=58.0)}]
+  ok=estimate_resistance(step)
+  self.assertEqual(ok['status'],'estimated')
+  self.assertLess(abs(ok['median_mohm']-30),1,'got %s'%ok['median_mohm'])
+ def test_health_never_invents_a_percentage(self):
+  h=assess_health(IDLE,REAL_SNAP,{'status':'insufficient_data','reason':'tiny SoC move'},2.9)
+  self.assertEqual(h['grade'],'insufficient_evidence');self.assertEqual(h['confidence'],'low')
+  self.assertEqual(h['cell_spread_mv'],1.5);self.assertEqual(h['imbalance_band'],'tight')
+  self.assertEqual(len(h['to_raise_confidence']),2)
+  self.assertNotIn('soh_pct',h)
+  good=assess_health(IDLE,REAL_SNAP,{'status':'measured','capacity_soh_pct':91,'reason':''},2.9)
+  self.assertEqual(good['grade'],'no_degradation_indicators')
+  worn=assess_health(IDLE,REAL_SNAP,{'status':'measured','capacity_soh_pct':62,'reason':''},2.9)
+  self.assertEqual(worn['grade'],'attention')
+  wide={**REAL_SNAP,'cell1':{'value':REAL_CELLS[0]-0.08,'fresh':True}}
+  self.assertEqual(assess_health(IDLE,wide,None,2.9)['imbalance_band'],'attention')
+ def test_front_brake_reads_bit1_rear_reads_bit0(self):
+  self.assertEqual(controls([2,0,0,0,0,0,0,0]),{'key_on':False,'side_stand':False,'front_brake':True,
+   'rear_brake':False,'high_beam':False,'horn':False,'indicator_left':False,'indicator_right':False})
+  self.assertFalse(controls([1,0,0,0,0,0,0,0])['front_brake'])
+  self.assertTrue(controls([1,0,0,0,0,0,0,0])['rear_brake'])
+ def test_photos_ordered_by_slot_sequence(self):
+  shuffled=[{'slot':'rear'},{'slot':'damage'},{'slot':'vin_plate'},{'slot':'battery'},{'slot':'front'}]
+  self.assertEqual([p['slot'] for p in sort_photos(shuffled)],
+                   ['vin_plate','front','rear','battery','damage'])
+  self.assertEqual(sort_photos([]),[])
+ def test_confidence_counts_primary_measurements_independent_of_grade(self):
+  none=assess_health(IDLE,REAL_SNAP,{'status':'insufficient_data','reason':'x'},2.9)
+  self.assertEqual(none['confidence'],'low')
+  self.assertIn('0 of 2 primary measurements',none['confidence_basis'])
+  one_clean=assess_health(IDLE,REAL_SNAP,{'status':'measured','capacity_soh_pct':91,'reason':''},2.9)
+  self.assertEqual(one_clean['grade'],'no_degradation_indicators')
+  self.assertEqual(one_clean['confidence'],'moderate')
+  self.assertIn('1 of 2 primary measurements',one_clean['confidence_basis'])
+  wide={**REAL_SNAP,'cell1':{'value':REAL_CELLS[0]-0.08,'fresh':True}}
+  one_concern=assess_health(IDLE,wide,{'status':'measured','capacity_soh_pct':91,'reason':''},2.9)
+  self.assertEqual(one_concern['grade'],'attention')
+  self.assertEqual(one_concern['confidence'],'moderate',
+                   'one primary measured must give the same confidence regardless of grade')
+  step=[{'epoch_ms':1000,'signals':snap_of(current=0,voltage=58.0)},
+        {'epoch_ms':1500,'signals':snap_of(current=-40,voltage=56.8)},
+        {'epoch_ms':2000,'signals':snap_of(current=0,voltage=58.0)}]
+  both=assess_health(step,REAL_SNAP,{'status':'measured','capacity_soh_pct':91,'reason':''},2.9)
+  self.assertEqual(both['confidence'],'high')
+  self.assertIn('2 of 2 primary measurements',both['confidence_basis'])
+
+
+class PartialExports(unittest.TestCase):
+ def setUp(self):self.tmp=tempfile.TemporaryDirectory();self.s=Station(Path(self.tmp.name),'http://fake',run=False)
+ def tearDown(self):self.s.db.close();self.tmp.cleanup()
+ def test_photos_only_export_is_a_subset_of_the_full_zip(self):
+  sid=self.s.intake({'profile_id':PROFILE['id'],'owner_name':'Export Owner','registration':'TEST','station':'Centre','technician':'Tech','consent':True})
+  self.s.add_photo('front',JPEG,captured_ms=1700000000000)
+  z=zipfile.ZipFile(io.BytesIO(self.s.export_photos(sid)))
+  names=z.namelist()
+  self.assertIn('photos/front-1700000000000.jpg',names)
+  self.assertIn('photos.json',names)
+  self.assertNotIn('report.json',names)
+  self.assertNotIn('telemetry.csv',names)
+ def test_photos_only_export_refuses_with_none_captured(self):
+  sid=self.s.intake({'profile_id':PROFILE['id'],'owner_name':'Export Owner','registration':'TEST','station':'Centre','technician':'Tech','consent':True})
+  with self.assertRaises(ValueError):self.s.export_photos(sid)
+ def test_telemetry_only_export_is_just_the_csv(self):
+  sid=self.s.intake({'profile_id':PROFILE['id'],'owner_name':'Export Owner','registration':'TEST','station':'Centre','technician':'Tech','consent':True})
+  snap={'epoch_ms':1000,'esp_boot':7,'capture_phase':'stationary','counters':{},'transport_lost_total':0,
+        'http_round_trip_ms':1,'signals':{'soc':{'value':70,'age_ms':1,'fresh':True}}}
+  self.s.db.execute('insert into samples values(?,?)',(sid,json.dumps(snap)));self.s.db.commit()
+  csv_bytes=self.s.export_telemetry_csv(sid)
+  self.assertIn(b'soc_pct',csv_bytes.splitlines()[0])
+ def test_telemetry_only_export_refuses_with_no_samples(self):
+  sid=self.s.intake({'profile_id':PROFILE['id'],'owner_name':'Export Owner','registration':'TEST','station':'Centre','technician':'Tech','consent':True})
+  with self.assertRaises(ValueError):self.s.export_telemetry_csv(sid)
+ def test_raw_only_export_is_just_the_frames(self):
+  sid=self.s.intake({'profile_id':PROFILE['id'],'owner_name':'Export Owner','registration':'TEST','station':'Centre','technician':'Tech','consent':True})
+  self.s.db.execute('insert into frames values(?,?,?,?)',
+   (sid,7,1,json.dumps({'seq':1,'t':100,'id':0x102,'ext':False,'rtr':False,'dlc':8,'data':[0]*8})))
+  self.s.db.commit()
+  raw=self.s.export_raw_can(sid)
+  self.assertIn(b'"id": 258',raw.replace(b' ',b'')[:0] or raw)  # sanity: non-empty, valid-ish
+  self.assertTrue(len(raw)>0)
+ def test_raw_only_export_refuses_with_no_frames(self):
+  sid=self.s.intake({'profile_id':PROFILE['id'],'owner_name':'Export Owner','registration':'TEST','station':'Centre','technician':'Tech','consent':True})
+  with self.assertRaises(ValueError):self.s.export_raw_can(sid)
