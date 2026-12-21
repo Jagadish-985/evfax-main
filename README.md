@@ -61,3 +61,17 @@ V6 CAN mappings have been integrated into both the local station and ESP32-hoste
 
 Switch bit positions for the indicators, horn, brakes, stand and key are the V6 reference positions and were not changed, because the reference has no alternative mapping to adopt. If a control does not move the expected bit on a particular vehicle, that is a property of the vehicle or of the reference map, not a transcription error here; the signal mapping check exists to locate the real bit on that vehicle. The warranty, capacity, fault, charger and photograph features added in this change were exercised against a synthetic CAN fixture in a browser, not against a scooter.
 
+## Tests
+
+```sh
+python3 -m unittest discover -s station/tests -v
+node --test esp32/tests/test_engine.mjs esp32/tests/test_station.mjs
+```
+
+The suite contains 29 Python tests and 34 JavaScript tests, including a replay of a real captured session (`esp32/tests/fixtures/session-VC-20261220-Q7P4LY43.json`) that asserts the indicator and horn checks now pass on the same frames that previously failed, and that the five checks which already worked do not regress. The remaining tests use synthetic inputs, covering the boot-lock transition check, warranty arithmetic, capacity thresholds and gap exclusion, fault and charger summaries, photo storage and hashing, and the raw-frame capture behind the signal mapping check. ESP32 target compilation was checked; see [build report](esp32/BUILD-REPORT.txt). Automated tests do not establish on-vehicle measurement accuracy or physical hardware validation.
+
+## Data and source handling
+
+Runtime databases, inspection exports, credentials and private research documents are excluded from version control. Test fixtures use synthetic records. Vehicle catalogue data is a dated snapshot; source notes are included with the bundles.
+
+See [third-party notices](THIRD_PARTY_NOTICES.md) for CAN references, libraries, fonts and manufacturer assets. Commit and co-author credit should reflect actual contributions; collaborator access alone does not establish authorship.
